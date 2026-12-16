@@ -1,0 +1,8 @@
+{
+  "name": "Layer & Beam",
+  "description": "Custom 3D printing from MakerWorld designs, precision laser engraving & cutting, live pricing configurator, order tracking, and material inventory.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

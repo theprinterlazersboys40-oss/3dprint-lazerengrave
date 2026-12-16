@@ -1,0 +1,443 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: settings (documents: printPricing, laserPricing)
+//   Publicly readable pricing configurations; admin-only writes.
+//
+// Collection: printMaterials / laserMaterials
+//   Publicly readable studio material inventory; admin-only writes.
+//
+// Collection: orders/{orderId}
+//   Fields:
+//     - orderCode: string (required, ^LB-[0-9]{4,8}$, immutable)
+//     - ownerId: string (required, UID, immutable)
+//     - serviceType: string (required, '3d-print' | 'laser')
+//     - status: string (required, 6 active stages or 'Cancelled')
+//     - paymentMethod: string (optional for legacy docs / required on new creates, 'Cash' | 'Cash App')
+//     - customerName: string (required, 1..80)
+//     - customerEmail: string (required, 3..120)
+//     - projectTitle: string (required, 1..120)
+//     - materialId, materialLabel, specsSummary, quantity, rushOrder, unitPrice, totalPrice
+//     - createdAt: timestamp (required, immutable), updatedAt: timestamp (required)
+//
+// Subcollection: orders/{orderId}/messages/{messageId}
+//   Fields:
+//     - senderId: string (required, UID)
+//     - senderName: string (required, 1..80)
+//     - senderRole: string (required, 'client' | 'studio')
+//     - body: string (required, 1..1000)
+//     - createdAt: timestamp (required)
+//   Private to order owner and studio admins; immutable once created.
+//
+// Collection: specialRequests/{requestId}
+//   Fields:
+//     - requestCode: string (required, ^SR-[0-9]{4,8}$, immutable)
+//     - ownerId: string (required, UID, immutable)
+//     - requestType: string (required, 'self-print' | 'club-event' | 'custom')
+//     - status: string (required, 'Open' | 'Negotiating' | 'Price Agreed' | 'Completed' | 'Cancelled')
+//     - customerName: string (required, 1..80)
+//     - customerEmail: string (required, 3..120)
+//     - clubName: string (optional, 0..80)
+//     - title: string (required, 1..120)
+//     - paymentMethod: string (required, 'Cash' | 'Cash App')
+//     - quotedPrice: number (optional, 0..100000, admin-set only)
+//     - createdAt: timestamp (required, immutable), updatedAt: timestamp (required)
+//   Private to request owner and studio admins.
+//
+// Subcollection: specialRequests/{requestId}/messages/{messageId}
+//   Same ThreadMessage schema; private to request owner and studio admins.
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'theprinterlazersboys40@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidHex(hex) {
+      return hex is string && hex.size() == 7 && hex.matches('^#[0-9A-Fa-f]{6}$');
+    }
+
+    function isValidPrintPricing(data) {
+      return data.keys().hasAll([
+        'setupFee', 'hourlyRate', 'plaBasicPerGram', 'petgBasicPerGram',
+        'absPerGram', 'plaCfPerGram', 'plaSupportPerGram', 'plaFilamentPerGram',
+        'mattePlaPerGram', 'silkPlaPerGram', 'plaPlusPerGram', 'marblePlaPerGram',
+        'fineLayerMultiplier', 'rushMultiplier', 'bulkDiscountFivePct',
+        'bulkDiscountTenPct', 'minimumOrderTotal', 'updatedBy', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'setupFee', 'hourlyRate', 'plaBasicPerGram', 'petgBasicPerGram',
+        'absPerGram', 'plaCfPerGram', 'plaSupportPerGram', 'plaFilamentPerGram',
+        'mattePlaPerGram', 'silkPlaPerGram', 'plaPlusPerGram', 'marblePlaPerGram',
+        'fineLayerMultiplier', 'rushMultiplier', 'bulkDiscountFivePct',
+        'bulkDiscountTenPct', 'minimumOrderTotal', 'updatedBy', 'updatedAt'
+      ]) &&
+      data.setupFee is number && data.setupFee >= 0 && data.setupFee <= 1000 &&
+      data.hourlyRate is number && data.hourlyRate >= 0 && data.hourlyRate <= 1000 &&
+      data.plaBasicPerGram is number && data.plaBasicPerGram >= 0 && data.plaBasicPerGram <= 100 &&
+      data.petgBasicPerGram is number && data.petgBasicPerGram >= 0 && data.petgBasicPerGram <= 100 &&
+      data.absPerGram is number && data.absPerGram >= 0 && data.absPerGram <= 100 &&
+      data.plaCfPerGram is number && data.plaCfPerGram >= 0 && data.plaCfPerGram <= 100 &&
+      data.plaSupportPerGram is number && data.plaSupportPerGram >= 0 && data.plaSupportPerGram <= 100 &&
+      data.plaFilamentPerGram is number && data.plaFilamentPerGram >= 0 && data.plaFilamentPerGram <= 100 &&
+      data.mattePlaPerGram is number && data.mattePlaPerGram >= 0 && data.mattePlaPerGram <= 100 &&
+      data.silkPlaPerGram is number && data.silkPlaPerGram >= 0 && data.silkPlaPerGram <= 100 &&
+      data.plaPlusPerGram is number && data.plaPlusPerGram >= 0 && data.plaPlusPerGram <= 100 &&
+      data.marblePlaPerGram is number && data.marblePlaPerGram >= 0 && data.marblePlaPerGram <= 100 &&
+      data.fineLayerMultiplier is number && data.fineLayerMultiplier >= 1 && data.fineLayerMultiplier <= 10 &&
+      data.rushMultiplier is number && data.rushMultiplier >= 1 && data.rushMultiplier <= 10 &&
+      data.bulkDiscountFivePct is number && data.bulkDiscountFivePct >= 0 && data.bulkDiscountFivePct <= 80 &&
+      data.bulkDiscountTenPct is number && data.bulkDiscountTenPct >= 0 && data.bulkDiscountTenPct <= 80 &&
+      data.minimumOrderTotal is number && data.minimumOrderTotal >= 0 && data.minimumOrderTotal <= 1000 &&
+      data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedBy.size() <= 128 &&
+      data.updatedBy == request.auth.uid &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidLaserPricing(data) {
+      return data.keys().hasAll([
+        'setupFee', 'engraveRatePerSqCm', 'cutRatePerLinearCm', 'passMultiplier',
+        'highDetailDpiMultiplier', 'materialMarkupPct', 'rushMultiplier',
+        'bulkDiscountTenPct', 'minimumOrderTotal', 'updatedBy', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'setupFee', 'engraveRatePerSqCm', 'cutRatePerLinearCm', 'passMultiplier',
+        'highDetailDpiMultiplier', 'materialMarkupPct', 'rushMultiplier',
+        'bulkDiscountTenPct', 'minimumOrderTotal', 'updatedBy', 'updatedAt'
+      ]) &&
+      data.setupFee is number && data.setupFee >= 0 && data.setupFee <= 1000 &&
+      data.engraveRatePerSqCm is number && data.engraveRatePerSqCm >= 0 && data.engraveRatePerSqCm <= 100 &&
+      data.cutRatePerLinearCm is number && data.cutRatePerLinearCm >= 0 && data.cutRatePerLinearCm <= 100 &&
+      data.passMultiplier is number && data.passMultiplier >= 0 && data.passMultiplier <= 10 &&
+      data.highDetailDpiMultiplier is number && data.highDetailDpiMultiplier >= 1 && data.highDetailDpiMultiplier <= 10 &&
+      data.materialMarkupPct is number && data.materialMarkupPct >= 0 && data.materialMarkupPct <= 300 &&
+      data.rushMultiplier is number && data.rushMultiplier >= 1 && data.rushMultiplier <= 10 &&
+      data.bulkDiscountTenPct is number && data.bulkDiscountTenPct >= 0 && data.bulkDiscountTenPct <= 80 &&
+      data.minimumOrderTotal is number && data.minimumOrderTotal >= 0 && data.minimumOrderTotal <= 1000 &&
+      data.updatedBy is string && data.updatedBy.size() > 0 && data.updatedBy.size() <= 128 &&
+      data.updatedBy == request.auth.uid &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidPrintMaterial(data) {
+      return data.keys().hasAll([
+        'name', 'plaType', 'colorName', 'colorHex', 'brand',
+        'nozzleTempC', 'stockGrams', 'spoolCount', 'reorderThresholdGrams',
+        'inStock', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'name', 'plaType', 'colorName', 'colorHex', 'brand',
+        'nozzleTempC', 'stockGrams', 'spoolCount', 'reorderThresholdGrams',
+        'inStock', 'updatedAt'
+      ]) &&
+      data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+      data.plaType in [
+        'PLA Basic', 'PETG Basic', 'ABS', 'PLA CF', 'PLA Support',
+        'PLA Filament', 'Matte PLA', 'Silk PLA', 'PLA+', 'Marble PLA'
+      ] &&
+      data.colorName is string && data.colorName.size() > 0 && data.colorName.size() <= 40 &&
+      isValidHex(data.colorHex) &&
+      data.brand is string && data.brand.size() > 0 && data.brand.size() <= 60 &&
+      data.nozzleTempC is number && data.nozzleTempC >= 150 && data.nozzleTempC <= 320 &&
+      data.stockGrams is number && data.stockGrams >= 0 && data.stockGrams <= 1000000 &&
+      data.spoolCount is number && data.spoolCount >= 0 && data.spoolCount <= 10000 &&
+      data.reorderThresholdGrams is number && data.reorderThresholdGrams >= 0 && data.reorderThresholdGrams <= 100000 &&
+      data.inStock is bool &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidLaserMaterial(data) {
+      return data.keys().hasAll([
+        'name', 'category', 'thicknessMm', 'sheetWidthCm', 'sheetHeightCm',
+        'pricePerSheet', 'supportsCut', 'supportsEngrave', 'stockSheets',
+        'reorderThresholdSheets', 'swatchHex', 'inStock', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'name', 'category', 'thicknessMm', 'sheetWidthCm', 'sheetHeightCm',
+        'pricePerSheet', 'supportsCut', 'supportsEngrave', 'stockSheets',
+        'reorderThresholdSheets', 'swatchHex', 'inStock', 'updatedAt'
+      ]) &&
+      data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
+      data.category in ['Hardwood', 'Plywood', 'Cast Acrylic', 'Anodized Metal', 'Slate', 'Leather'] &&
+      data.thicknessMm is number && data.thicknessMm > 0 && data.thicknessMm <= 100 &&
+      data.sheetWidthCm is number && data.sheetWidthCm > 0 && data.sheetWidthCm <= 500 &&
+      data.sheetHeightCm is number && data.sheetHeightCm > 0 && data.sheetHeightCm <= 500 &&
+      data.pricePerSheet is number && data.pricePerSheet >= 0 && data.pricePerSheet <= 5000 &&
+      data.supportsCut is bool &&
+      data.supportsEngrave is bool &&
+      data.stockSheets is number && data.stockSheets >= 0 && data.stockSheets <= 100000 &&
+      data.reorderThresholdSheets is number && data.reorderThresholdSheets >= 0 && data.reorderThresholdSheets <= 10000 &&
+      isValidHex(data.swatchHex) &&
+      data.inStock is bool &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+        'orderCode', 'ownerId', 'serviceType', 'status', 'customerName',
+        'customerEmail', 'projectTitle', 'materialId', 'materialLabel',
+        'quantity', 'rushOrder', 'specsSummary', 'unitPrice', 'totalPrice',
+        'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'orderCode', 'ownerId', 'serviceType', 'status', 'paymentMethod',
+        'customerName', 'customerEmail', 'projectTitle', 'makerWorldUrl',
+        'makerWorldModelId', 'fileName', 'fileSizeKb', 'materialId',
+        'materialLabel', 'plaType', 'laserMode', 'quantity', 'rushOrder',
+        'specsSummary', 'notes', 'unitPrice', 'totalPrice', 'createdAt', 'updatedAt'
+      ]) &&
+      data.orderCode is string && data.orderCode.size() >= 7 && data.orderCode.size() <= 16 &&
+      data.orderCode.matches('^LB-[0-9]{4,8}$') &&
+      isValidId(data.ownerId) &&
+      data.serviceType in ['3d-print', 'laser'] &&
+      data.status in ['Not Viewed', 'Viewed', 'Printing', 'Finished', 'Ready to be Picked Up', 'Picked Up', 'Cancelled'] &&
+      (!('paymentMethod' in data) || data.paymentMethod in ['Cash', 'Cash App']) &&
+      data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 80 &&
+      data.customerEmail is string && data.customerEmail.size() > 2 && data.customerEmail.size() <= 120 &&
+      data.projectTitle is string && data.projectTitle.size() > 0 && data.projectTitle.size() <= 120 &&
+      (!('makerWorldUrl' in data) || (data.makerWorldUrl is string && data.makerWorldUrl.size() <= 300)) &&
+      (!('makerWorldModelId' in data) || (data.makerWorldModelId is string && data.makerWorldModelId.size() <= 40)) &&
+      (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 140)) &&
+      (!('fileSizeKb' in data) || (data.fileSizeKb is number && data.fileSizeKb >= 0 && data.fileSizeKb <= 500000)) &&
+      data.materialId is string && data.materialId.size() > 0 && data.materialId.size() <= 64 &&
+      data.materialLabel is string && data.materialLabel.size() > 0 && data.materialLabel.size() <= 100 &&
+      (!('plaType' in data) || (data.plaType is string && data.plaType.size() <= 40)) &&
+      (!('laserMode' in data) || (data.laserMode is string && data.laserMode.size() <= 40)) &&
+      data.quantity is number && data.quantity >= 1 && data.quantity <= 1000 &&
+      data.rushOrder is bool &&
+      data.specsSummary is string && data.specsSummary.size() > 0 && data.specsSummary.size() <= 200 &&
+      (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+      data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 100000 &&
+      data.totalPrice is number && data.totalPrice >= 0 && data.totalPrice <= 1000000 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidThreadMessage(data) {
+      return data.keys().hasAll([
+        'senderId', 'senderName', 'senderRole', 'body', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'senderId', 'senderName', 'senderRole', 'body', 'createdAt'
+      ]) &&
+      isValidId(data.senderId) &&
+      data.senderName is string && data.senderName.size() > 0 && data.senderName.size() <= 80 &&
+      data.senderRole in ['client', 'studio'] &&
+      data.body is string && data.body.size() > 0 && data.body.size() <= 1000 &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidSpecialRequest(data) {
+      return data.keys().hasAll([
+        'requestCode', 'ownerId', 'requestType', 'status', 'customerName',
+        'customerEmail', 'title', 'paymentMethod', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'requestCode', 'ownerId', 'requestType', 'status', 'customerName',
+        'customerEmail', 'clubName', 'title', 'paymentMethod', 'quotedPrice',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.requestCode is string && data.requestCode.size() >= 7 && data.requestCode.size() <= 16 &&
+      data.requestCode.matches('^SR-[0-9]{4,8}$') &&
+      isValidId(data.ownerId) &&
+      data.requestType in ['self-print', 'club-event', 'custom'] &&
+      data.status in ['Open', 'Negotiating', 'Price Agreed', 'Completed', 'Cancelled'] &&
+      data.customerName is string && data.customerName.size() > 0 && data.customerName.size() <= 80 &&
+      data.customerEmail is string && data.customerEmail.size() > 2 && data.customerEmail.size() <= 120 &&
+      (!('clubName' in data) || (data.clubName is string && data.clubName.size() <= 80)) &&
+      data.title is string && data.title.size() > 0 && data.title.size() <= 120 &&
+      data.paymentMethod in ['Cash', 'Cash App'] &&
+      (!('quotedPrice' in data) || (data.quotedPrice is number && data.quotedPrice >= 0 && data.quotedPrice <= 100000)) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isOrderParticipant(orderId) {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/orders/$(orderId)) &&
+        get(/databases/$(database)/documents/orders/$(orderId)).data.ownerId == request.auth.uid
+      );
+    }
+
+    function isSpecialRequestParticipant(requestId) {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/specialRequests/$(requestId)) &&
+        get(/databases/$(database)/documents/specialRequests/$(requestId)).data.ownerId == request.auth.uid
+      );
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerifiedUser() && (request.auth.uid == adminId || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    match /settings/printPricing {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidPrintPricing(incoming());
+      allow delete: if false;
+    }
+
+    match /settings/laserPricing {
+      allow get: if true;
+      allow create, update: if isAdmin() && isValidLaserPricing(incoming());
+      allow delete: if false;
+    }
+
+    match /printMaterials/{materialId} {
+      allow get: if isValidId(materialId);
+      allow list: if true;
+      allow create, update: if isValidId(materialId) && isAdmin() && isValidPrintMaterial(incoming());
+      allow delete: if isValidId(materialId) && isAdmin();
+    }
+
+    match /laserMaterials/{materialId} {
+      allow get: if isValidId(materialId);
+      allow list: if true;
+      allow create, update: if isValidId(materialId) && isAdmin() && isValidLaserMaterial(incoming());
+      allow delete: if isValidId(materialId) && isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && resource.data.ownerId == request.auth.uid
+      );
+      allow create: if isValidId(orderId) &&
+        isVerifiedUser() &&
+        isValidOrder(incoming()) &&
+        'paymentMethod' in incoming() &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'Not Viewed' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(orderId) &&
+        isVerifiedUser() &&
+        isValidOrder(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().orderCode == existing().orderCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])) ||
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'Not Viewed' &&
+            incoming().status == 'Cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(orderId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(orderId) && isValidId(messageId) && isOrderParticipant(orderId);
+        allow list: if isValidId(orderId) && isOrderParticipant(orderId);
+        allow create: if isValidId(orderId) &&
+          isValidId(messageId) &&
+          isVerifiedUser() &&
+          isOrderParticipant(orderId) &&
+          isValidThreadMessage(incoming()) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (
+            (isAdmin() && incoming().senderRole in ['studio', 'client']) ||
+            (!isAdmin() && incoming().senderRole == 'client')
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    match /specialRequests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && resource.data.ownerId == request.auth.uid
+      );
+      allow create: if isValidId(requestId) &&
+        isVerifiedUser() &&
+        isValidSpecialRequest(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'Open' &&
+        !('quotedPrice' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) &&
+        isVerifiedUser() &&
+        isValidSpecialRequest(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().requestCode == existing().requestCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'quotedPrice', 'updatedAt'])) ||
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'Negotiating' &&
+            'quotedPrice' in existing() &&
+            incoming().status == 'Price Agreed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status in ['Open', 'Negotiating'] &&
+            incoming().status == 'Cancelled' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(requestId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(requestId) && isValidId(messageId) && isSpecialRequestParticipant(requestId);
+        allow list: if isValidId(requestId) && isSpecialRequestParticipant(requestId);
+        allow create: if isValidId(requestId) &&
+          isValidId(messageId) &&
+          isVerifiedUser() &&
+          isSpecialRequestParticipant(requestId) &&
+          isValidThreadMessage(incoming()) &&
+          incoming().senderId == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          (
+            (isAdmin() && incoming().senderRole in ['studio', 'client']) ||
+            (!isAdmin() && incoming().senderRole == 'client')
+          );
+        allow update, delete: if false;
+      }
+    }
+  }
+}

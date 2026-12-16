@@ -1,0 +1,306 @@
+{
+  "entities": {
+    "PrintPricingConfig": {
+      "title": "PrintPricingConfig",
+      "description": "Configurable pricing rates and multipliers for 3D printing jobs.",
+      "type": "object",
+      "properties": {
+        "setupFee": { "type": "number", "description": "Flat setup and bed preparation fee in USD." },
+        "hourlyRate": { "type": "number", "description": "Machine print time rate per hour in USD." },
+        "plaBasicPerGram": { "type": "number", "description": "Rate per gram for PLA Basic in USD." },
+        "petgBasicPerGram": { "type": "number", "description": "Rate per gram for PETG Basic in USD." },
+        "absPerGram": { "type": "number", "description": "Rate per gram for ABS in USD." },
+        "plaCfPerGram": { "type": "number", "description": "Rate per gram for PLA CF in USD." },
+        "plaSupportPerGram": { "type": "number", "description": "Rate per gram for PLA Support in USD." },
+        "plaFilamentPerGram": { "type": "number", "description": "Rate per gram for PLA Filament in USD." },
+        "mattePlaPerGram": { "type": "number", "description": "Rate per gram for Matte PLA in USD." },
+        "silkPlaPerGram": { "type": "number", "description": "Rate per gram for Silk PLA in USD." },
+        "plaPlusPerGram": { "type": "number", "description": "Rate per gram for PLA+ Tough in USD." },
+        "marblePlaPerGram": { "type": "number", "description": "Rate per gram for Marble PLA in USD." },
+        "fineLayerMultiplier": { "type": "number", "description": "Multiplier for 0.12mm fine layer resolution." },
+        "rushMultiplier": { "type": "number", "description": "Multiplier for 24-hour rush turnaround." },
+        "bulkDiscountFivePct": { "type": "number", "description": "Percentage discount for 5-9 units." },
+        "bulkDiscountTenPct": { "type": "number", "description": "Percentage discount for 10+ units." },
+        "minimumOrderTotal": { "type": "number", "description": "Minimum total charge per 3D print order in USD." },
+        "updatedBy": { "type": "string", "maxLength": 128, "description": "UID of admin who last updated pricing." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of update." }
+      },
+      "required": [
+        "setupFee",
+        "hourlyRate",
+        "plaBasicPerGram",
+        "petgBasicPerGram",
+        "absPerGram",
+        "plaCfPerGram",
+        "plaSupportPerGram",
+        "plaFilamentPerGram",
+        "mattePlaPerGram",
+        "silkPlaPerGram",
+        "plaPlusPerGram",
+        "marblePlaPerGram",
+        "fineLayerMultiplier",
+        "rushMultiplier",
+        "bulkDiscountFivePct",
+        "bulkDiscountTenPct",
+        "minimumOrderTotal",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "LaserPricingConfig": {
+      "title": "LaserPricingConfig",
+      "description": "Configurable pricing rates for laser engraving and laser cutting jobs.",
+      "type": "object",
+      "properties": {
+        "setupFee": { "type": "number", "description": "Flat job setup and alignment fee in USD." },
+        "engraveRatePerSqCm": { "type": "number", "description": "Engraving fee per square centimeter in USD." },
+        "cutRatePerLinearCm": { "type": "number", "description": "Vector cutting fee per linear centimeter in USD." },
+        "passMultiplier": { "type": "number", "description": "Additional cost factor per extra laser pass." },
+        "highDetailDpiMultiplier": { "type": "number", "description": "Multiplier for 600 DPI photo-grade engraving." },
+        "materialMarkupPct": { "type": "number", "description": "Material handling markup percentage." },
+        "rushMultiplier": { "type": "number", "description": "Multiplier for priority same-day/24h turnaround." },
+        "bulkDiscountTenPct": { "type": "number", "description": "Percentage discount for 10+ laser units." },
+        "minimumOrderTotal": { "type": "number", "description": "Minimum total charge per laser order in USD." },
+        "updatedBy": { "type": "string", "maxLength": 128, "description": "UID of admin who last updated pricing." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of update." }
+      },
+      "required": [
+        "setupFee",
+        "engraveRatePerSqCm",
+        "cutRatePerLinearCm",
+        "passMultiplier",
+        "highDetailDpiMultiplier",
+        "materialMarkupPct",
+        "rushMultiplier",
+        "bulkDiscountTenPct",
+        "minimumOrderTotal",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "PrintMaterialItem": {
+      "title": "PrintMaterialItem",
+      "description": "3D printing filament roll inventory row matching the studio spreadsheet.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 80, "description": "Display label of filament." },
+        "plaType": {
+          "type": "string",
+          "enum": [
+            "PLA Basic",
+            "PETG Basic",
+            "ABS",
+            "PLA CF",
+            "PLA Support",
+            "PLA Filament",
+            "Matte PLA",
+            "Silk PLA",
+            "PLA+",
+            "Marble PLA"
+          ],
+          "description": "Filament type category."
+        },
+        "colorName": { "type": "string", "maxLength": 40, "description": "Color label." },
+        "colorHex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "maxLength": 7, "description": "Swatch hex color." },
+        "brand": { "type": "string", "maxLength": 60, "description": "Filament manufacturer." },
+        "nozzleTempC": { "type": "number", "description": "Recommended nozzle temperature in Celsius." },
+        "stockGrams": { "type": "number", "description": "Approximate remaining filament weight in grams." },
+        "spoolCount": { "type": "number", "description": "Number of rolls in stock." },
+        "reorderThresholdGrams": { "type": "number", "description": "Low stock alert threshold in grams." },
+        "inStock": { "type": "boolean", "description": "Whether customers can select this filament." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last inventory update timestamp." }
+      },
+      "required": [
+        "name",
+        "plaType",
+        "colorName",
+        "colorHex",
+        "brand",
+        "nozzleTempC",
+        "stockGrams",
+        "spoolCount",
+        "reorderThresholdGrams",
+        "inStock",
+        "updatedAt"
+      ]
+    },
+    "LaserMaterialItem": {
+      "title": "LaserMaterialItem",
+      "description": "Laser cutting and engraving sheet/blank material inventory item.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 80, "description": "Material name." },
+        "category": {
+          "type": "string",
+          "enum": ["Hardwood", "Plywood", "Cast Acrylic", "Anodized Metal", "Slate", "Leather"],
+          "description": "Material family."
+        },
+        "thicknessMm": { "type": "number", "description": "Sheet or blank thickness in millimeters." },
+        "sheetWidthCm": { "type": "number", "description": "Max usable bed width in cm." },
+        "sheetHeightCm": { "type": "number", "description": "Max usable bed height in cm." },
+        "pricePerSheet": { "type": "number", "description": "Base material sheet cost in USD." },
+        "supportsCut": { "type": "boolean", "description": "Whether laser cutting is supported." },
+        "supportsEngrave": { "type": "boolean", "description": "Whether laser engraving is supported." },
+        "stockSheets": { "type": "number", "description": "Remaining sheets/blanks in stock." },
+        "reorderThresholdSheets": { "type": "number", "description": "Low stock threshold." },
+        "swatchHex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$", "maxLength": 7, "description": "Display swatch hex." },
+        "inStock": { "type": "boolean", "description": "Whether selectable by customers." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last inventory update timestamp." }
+      },
+      "required": [
+        "name",
+        "category",
+        "thicknessMm",
+        "sheetWidthCm",
+        "sheetHeightCm",
+        "pricePerSheet",
+        "supportsCut",
+        "supportsEngrave",
+        "stockSheets",
+        "reorderThresholdSheets",
+        "swatchHex",
+        "inStock",
+        "updatedAt"
+      ]
+    },
+    "FabricationOrder": {
+      "title": "FabricationOrder",
+      "description": "Customer 3D print or laser engraving/cutting service order.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "pattern": "^LB-[0-9]{4,8}$", "maxLength": 16, "description": "Human-readable tracking code." },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128, "description": "Creator Firebase Auth UID." },
+        "serviceType": { "type": "string", "enum": ["3d-print", "laser"], "description": "Fabrication service category." },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Not Viewed",
+            "Viewed",
+            "Printing",
+            "Finished",
+            "Ready to be Picked Up",
+            "Picked Up",
+            "Cancelled"
+          ],
+          "description": "Current fabrication stage."
+        },
+        "customerName": { "type": "string", "maxLength": 80, "description": "Customer full name." },
+        "customerEmail": { "type": "string", "maxLength": 120, "description": "Customer contact email." },
+        "projectTitle": { "type": "string", "maxLength": 120, "description": "Design or model title." },
+        "makerWorldUrl": { "type": "string", "maxLength": 300, "description": "Optional MakerWorld design URL." },
+        "makerWorldModelId": { "type": "string", "maxLength": 40, "description": "Extracted MakerWorld model ID." },
+        "fileName": { "type": "string", "maxLength": 140, "description": "Uploaded design filename." },
+        "fileSizeKb": { "type": "number", "description": "Uploaded file size in KB." },
+        "materialId": { "type": "string", "maxLength": 64, "description": "Selected material document ID." },
+        "materialLabel": { "type": "string", "maxLength": 100, "description": "Selected material summary label." },
+        "plaType": { "type": "string", "maxLength": 40, "description": "Filament type for 3D print orders." },
+        "laserMode": { "type": "string", "maxLength": 40, "description": "Engrave, Cut, or Engrave + Cut." },
+        "quantity": { "type": "number", "description": "Order quantity." },
+        "rushOrder": { "type": "boolean", "description": "Priority turnaround flag." },
+        "paymentMethod": { "type": "string", "enum": ["Cash", "Cash App"], "description": "Payment method selected for physical ticket pickup." },
+        "specsSummary": { "type": "string", "maxLength": 200, "description": "Concise technical summary." },
+        "notes": { "type": "string", "maxLength": 500, "description": "Customer fabrication notes." },
+        "unitPrice": { "type": "number", "description": "Price per unit in USD." },
+        "totalPrice": { "type": "number", "description": "Total order price in USD." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Order submission timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last status update timestamp." }
+      },
+      "required": [
+        "orderCode",
+        "ownerId",
+        "serviceType",
+        "status",
+        "customerName",
+        "customerEmail",
+        "projectTitle",
+        "materialId",
+        "materialLabel",
+        "quantity",
+        "rushOrder",
+        "specsSummary",
+        "unitPrice",
+        "totalPrice",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ThreadMessage": {
+      "title": "ThreadMessage",
+      "description": "Private back-and-forth message on an order or special request.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128, "description": "Sender Firebase Auth UID." },
+        "senderName": { "type": "string", "maxLength": 80, "description": "Sender display name." },
+        "senderRole": { "type": "string", "enum": ["client", "studio"], "description": "Whether the message came from the client or studio." },
+        "body": { "type": "string", "maxLength": 1000, "description": "Message text." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Message timestamp." }
+      },
+      "required": ["senderId", "senderName", "senderRole", "body", "createdAt"]
+    },
+    "SpecialRequest": {
+      "title": "SpecialRequest",
+      "description": "Private special request (e.g. clubs or self-print sessions) with custom pricing negotiation.",
+      "type": "object",
+      "properties": {
+        "requestCode": { "type": "string", "pattern": "^SR-[0-9]{4,8}$", "maxLength": 16, "description": "Special request ticket code." },
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128, "description": "Creator Firebase Auth UID." },
+        "requestType": { "type": "string", "enum": ["self-print", "club-event", "custom"], "description": "Category of special request." },
+        "status": { "type": "string", "enum": ["Open", "Negotiating", "Price Agreed", "Completed", "Cancelled"], "description": "Negotiation and fulfillment status." },
+        "customerName": { "type": "string", "maxLength": 80, "description": "Requester full name." },
+        "customerEmail": { "type": "string", "maxLength": 120, "description": "Requester contact email." },
+        "clubName": { "type": "string", "maxLength": 80, "description": "Optional club or organization name." },
+        "title": { "type": "string", "maxLength": 120, "description": "Request subject." },
+        "paymentMethod": { "type": "string", "enum": ["Cash", "Cash App"], "description": "Preferred payment method at pickup." },
+        "quotedPrice": { "type": "number", "description": "Studio-proposed or agreed price in USD." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Submission timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp." }
+      },
+      "required": [
+        "requestCode",
+        "ownerId",
+        "requestType",
+        "status",
+        "customerName",
+        "customerEmail",
+        "title",
+        "paymentMethod",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/settings/printPricing": {
+      "schema": { "$ref": "#/entities/PrintPricingConfig" },
+      "description": "Global 3D printing pricing configuration edited by the studio owner."
+    },
+    "/settings/laserPricing": {
+      "schema": { "$ref": "#/entities/LaserPricingConfig" },
+      "description": "Global laser engraving and cutting pricing configuration edited by the studio owner."
+    },
+    "/printMaterials/{materialId}": {
+      "schema": { "$ref": "#/entities/PrintMaterialItem" },
+      "description": "3D printing filament roll inventory rows."
+    },
+    "/laserMaterials/{materialId}": {
+      "schema": { "$ref": "#/entities/LaserMaterialItem" },
+      "description": "Laser engraving and cutting material sheets and stock quantities."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/FabricationOrder" },
+      "description": "Customer 3D print and laser fabrication orders with live status tracking."
+    },
+    "/orders/{orderId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ThreadMessage" },
+      "description": "Private client-studio messages for a specific order."
+    },
+    "/specialRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/SpecialRequest" },
+      "description": "Private club/self-print special requests with custom price negotiation."
+    },
+    "/specialRequests/{requestId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ThreadMessage" },
+      "description": "Private client-studio messages for a special request."
+    }
+  }
+}
