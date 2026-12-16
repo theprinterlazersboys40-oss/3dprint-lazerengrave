@@ -2,6 +2,7 @@ import {
   BLUEPRINT_LIMITS,
   MAX_FILAMENTS_PER_ORDER,
   ORDER_STATUS_STEPS,
+  type FabricationOrder,
   type LaserMaterialItem,
   type LaserOperationMode,
   type LaserPricingConfig,
@@ -477,6 +478,18 @@ export function generateOrderCode(existingCodes: string[]): string {
     if (!used.has(code)) return code;
   }
   return `LB-${Date.now().toString().slice(-6)}`;
+}
+
+export function isOrderActive(status: OrderStatus): boolean {
+  return status !== 'Picked Up' && status !== 'Cancelled';
+}
+
+export function findActiveUserOrder(
+  orders: FabricationOrder[],
+  userId?: string | null
+): FabricationOrder | null {
+  if (!userId) return null;
+  return orders.find((o) => o.ownerId === userId && isOrderActive(o.status)) ?? null;
 }
 
 export function isLowStockPrint(item: PrintMaterialItem): boolean {

@@ -467,6 +467,36 @@ export async function seedCatalogToFirestore(params: {
   }
 }
 
+function mapDocToFabricationOrder(id: string, d: Record<string, unknown>): FabricationOrder {
+  return {
+    id,
+    orderCode: String(d.orderCode),
+    ownerId: String(d.ownerId),
+    serviceType: d.serviceType === 'laser' ? 'laser' : '3d-print',
+    status: normalizeOrderStatus(d.status),
+    customerName: String(d.customerName),
+    customerEmail: String(d.customerEmail),
+    projectTitle: String(d.projectTitle),
+    makerWorldUrl: d.makerWorldUrl ? String(d.makerWorldUrl) : undefined,
+    makerWorldModelId: d.makerWorldModelId ? String(d.makerWorldModelId) : undefined,
+    fileName: d.fileName ? String(d.fileName) : undefined,
+    fileSizeKb: typeof d.fileSizeKb === 'number' ? d.fileSizeKb : undefined,
+    materialId: String(d.materialId),
+    materialLabel: String(d.materialLabel),
+    plaType: d.plaType ? String(d.plaType) : undefined,
+    laserMode: d.laserMode ? String(d.laserMode) : undefined,
+    quantity: Number(d.quantity),
+    rushOrder: Boolean(d.rushOrder),
+    paymentMethod: normalizePaymentMethod(d.paymentMethod),
+    specsSummary: String(d.specsSummary),
+    notes: d.notes ? String(d.notes) : undefined,
+    unitPrice: Number(d.unitPrice),
+    totalPrice: Number(d.totalPrice),
+    createdAt: timestampToIso(d.createdAt),
+    updatedAt: timestampToIso(d.updatedAt),
+  };
+}
+
 export async function fetchOrdersForUser(
   user: User,
   admin: boolean
@@ -475,48 +505,44 @@ export async function fetchOrdersForUser(
   try {
     const q = admin
       ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(100))
-      : query(
-          collection(db, path),
-          where('ownerId', '==', user.uid),
-          orderBy('createdAt', 'desc'),
-          limit(50)
-        );
+      : query(collection(db, path), where('ownerId', '==', user.uid), limit(50));
     const snap = await getDocs(q);
     const list: FabricationOrder[] = [];
     snap.forEach((docSnap) => {
-      const d = docSnap.data();
-      list.push({
-        id: docSnap.id,
-        orderCode: String(d.orderCode),
-        ownerId: String(d.ownerId),
-        serviceType: d.serviceType,
-        status: normalizeOrderStatus(d.status),
-        customerName: String(d.customerName),
-        customerEmail: String(d.customerEmail),
-        projectTitle: String(d.projectTitle),
-        makerWorldUrl: d.makerWorldUrl ? String(d.makerWorldUrl) : undefined,
-        makerWorldModelId: d.makerWorldModelId ? String(d.makerWorldModelId) : undefined,
-        fileName: d.fileName ? String(d.fileName) : undefined,
-        fileSizeKb: typeof d.fileSizeKb === 'number' ? d.fileSizeKb : undefined,
-        materialId: String(d.materialId),
-        materialLabel: String(d.materialLabel),
-        plaType: d.plaType ? String(d.plaType) : undefined,
-        laserMode: d.laserMode ? String(d.laserMode) : undefined,
-        quantity: Number(d.quantity),
-        rushOrder: Boolean(d.rushOrder),
-        paymentMethod: normalizePaymentMethod(d.paymentMethod),
-        specsSummary: String(d.specsSummary),
-        notes: d.notes ? String(d.notes) : undefined,
-        unitPrice: Number(d.unitPrice),
-        totalPrice: Number(d.totalPrice),
-        createdAt: timestampToIso(d.createdAt),
-        updatedAt: timestampToIso(d.updatedAt),
-      });
+      list.push(mapDocToFabricationOrder(docSnap.id, docSnap.data() as Record<string, unknown>));
     });
+    list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return list;
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribeToOrders(
+  user: User,
+  admin: boolean,
+  onOrders: (orders: FabricationOrder[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'orders';
+  const q = admin
+    ? query(collection(db, path), orderBy('createdAt', 'desc'), limit(100))
+    : query(collection(db, path), where('ownerId', '==', user.uid), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: FabricationOrder[] = [];
+      snap.forEach((docSnap) => {
+        list.push(mapDocToFabricationOrder(docSnap.id, docSnap.data() as Record<string, unknown>));
+      });
+      list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      onOrders(list);
+    },
+    (error) => {
+      console.error(`Firestore listener error on ${path}:`, error);
+      onError?.(error);
+    }
+  );
 }
 
 export async function createOrderInFirestore(

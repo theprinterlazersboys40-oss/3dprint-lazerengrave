@@ -1,15 +1,33 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, Clock, ExternalLink, Search, Ticket, XCircle } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  ExternalLink,
+  LogIn,
+  Search,
+  Ticket,
+  X,
+  XCircle,
+} from 'lucide-react';
 import {
   ORDER_STATUS_STEPS,
   PICKUP_ROOM_LABEL,
   type FabricationOrder,
   type OrderStatus,
+  type PaymentMethod,
   type ServiceType,
   type ThreadMessage,
 } from '../types/fabrication';
-import { formatCurrency, getNextOrderStatus } from '../utils/fabricationLogic';
+import { formatCurrency, getNextOrderStatus, isOrderActive } from '../utils/fabricationLogic';
 import { MessageThreadPanel } from './MessageThreadPanel';
+
+export interface SubmittedTicketNotice {
+  orderId: string;
+  orderCode: string;
+  paymentMethod: PaymentMethod;
+  totalPrice: number;
+}
 
 interface OrderTrackerViewProps {
   orders: FabricationOrder[];
@@ -18,6 +36,10 @@ interface OrderTrackerViewProps {
   isSignedIn: boolean;
   isEmailVerified: boolean;
   canManageOrders: boolean;
+  selectedOrderId?: string;
+  onSelectOrderId?: (orderId: string) => void;
+  recentSubmittedTicket?: SubmittedTicketNotice | null;
+  onDismissRecentTicket?: () => void;
   onSignIn: () => void;
   onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<void>;
   subscribeMessages: (
@@ -45,6 +67,10 @@ export function OrderTrackerView({
   isSignedIn,
   isEmailVerified,
   canManageOrders,
+  selectedOrderId: controlledSelectedOrderId,
+  onSelectOrderId,
+  recentSubmittedTicket,
+  onDismissRecentTicket,
   onSignIn,
   onUpdateStatus,
   subscribeMessages,
@@ -55,10 +81,24 @@ export function OrderTrackerView({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [serviceFilter, setServiceFilter] = useState<'all' | ServiceType>('all');
-  const [selectedOrderId, setSelectedOrderId] = useState<string>(orders[0]?.id || '');
+  const [internalSelectedOrderId, setInternalSelectedOrderId] = useState<string>(orders[0]?.id || '');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState<boolean>(false);
+
+  const activeSelectedId = controlledSelectedOrderId ?? internalSelectedOrderId;
+  const setSelectedOrderId = (id: string) => {
+    setInternalSelectedOrderId(id);
+    onSelectOrderId?.(id);
+  };
+
+  useEffect(() => {
+    if (!recentSubmittedTicket) return;
+    setSearchQuery('');
+    setStatusFilter('all');
+    setServiceFilter('all');
+    setInternalSelectedOrderId(recentSubmittedTicket.orderId);
+  }, [recentSubmittedTicket]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -83,18 +123,15 @@ export function OrderTrackerView({
     });
   }, [orders, searchQuery, statusFilter, serviceFilter]);
 
-  const activeOrders = useMemo(
-    () => orders.filter((o) => o.status !== 'Picked Up' && o.status !== 'Cancelled'),
-    [orders]
-  );
+  const activeOrders = useMemo(() => orders.filter((o) => isOrderActive(o.status)), [orders]);
 
   const selectedOrder = useMemo(() => {
     return (
-      filteredOrders.find((o) => o.id === selectedOrderId) ||
+      filteredOrders.find((o) => o.id === activeSelectedId) ||
       filteredOrders[0] ||
       null
     );
-  }, [filteredOrders, selectedOrderId]);
+  }, [filteredOrders, activeSelectedId]);
 
   useEffect(() => {
     if (!selectedOrder || !isSignedIn || !isEmailVerified) {
@@ -131,6 +168,46 @@ export function OrderTrackerView({
 
   return (
     <div className="space-y-10">
+      {recentSubmittedTicket && (
+        <section className="bg-white border-2 border-[#16A34A] rounded-xl p-6 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#16A34A]">
+                Order Submitted — No Payment Taken Online
+              </p>
+              <p className="text-xl font-semibold text-[#18181B]">
+                Ticket Number:{' '}
+                <span className="font-mono tabular-nums text-[#C2410C]">
+                  {recentSubmittedTicket.orderCode}
+                </span>
+              </p>
+            </div>
+            {onDismissRecentTicket && (
+              <button
+                type="button"
+                onClick={onDismissRecentTicket}
+                aria-label="Dismiss confirmation banner"
+                className="p-1.5 text-[#71717A] hover:text-[#18181B] rounded-lg hover:bg-[#F8F8F6] transition-colors"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+          <div className="bg-[#FFF7ED] border border-[#FDBA74] rounded-lg p-4 text-xs text-[#7C2D12] space-y-1">
+            <p className="font-semibold text-[#18181B]">
+              Physical Ticket Pickup &amp; Payment: {PICKUP_ROOM_LABEL}
+            </p>
+            <p>
+              Go to <strong>{PICKUP_ROOM_LABEL}</strong> to pick up your physical ticket and pay{' '}
+              <strong className="font-mono tabular-nums">
+                {formatCurrency(recentSubmittedTicket.totalPrice)}
+              </strong>{' '}
+              with <strong>{recentSubmittedTicket.paymentMethod}</strong> to receive your ticket.
+            </p>
+          </div>
+        </section>
+      )}
+
       {/* Header & Summary Counts */}
       <section className="bg-white border border-[#E2E2DF] rounded-xl p-6 sm:p-8 flex flex-wrap items-end justify-between gap-6">
         <div className="space-y-2">
@@ -220,7 +297,27 @@ export function OrderTrackerView({
         </div>
       </section>
 
-      {loading ? (
+      {!isSignedIn || !isEmailVerified ? (
+        <div className="bg-white border border-[#E2E2DF] rounded-xl p-10 text-center space-y-4">
+          <div className="space-y-1.5">
+            <p className="text-base font-semibold text-[#18181B]">
+              Sign in to view your tickets &amp; order status
+            </p>
+            <p className="text-sm text-[#52525B] max-w-md mx-auto">
+              Sign in with Google to track your submitted orders, see live studio updates, and
+              message the Layer &amp; Beam team.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onSignIn}
+            className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#18181B] rounded-lg hover:bg-[#27272A] transition-colors"
+          >
+            <LogIn className="w-4 h-4" aria-hidden="true" />
+            <span>Sign In with Google</span>
+          </button>
+        </div>
+      ) : loading ? (
         <div className="bg-white border border-[#E2E2DF] rounded-xl p-10 text-center">
           <p className="text-sm text-[#52525B]">Loading order queue and history...</p>
         </div>

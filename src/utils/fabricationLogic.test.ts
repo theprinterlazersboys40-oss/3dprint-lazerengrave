@@ -11,12 +11,14 @@ import { PLA_TYPES } from '../types/fabrication';
 import {
   calculateLaserQuote,
   calculatePrintQuote,
+  findActiveUserOrder,
   generateOrderCode,
   generateSpecialRequestCode,
   getNextOrderStatus,
   getPlaGramRate,
   isLowStockLaser,
   isLowStockPrint,
+  isOrderActive,
   normalizeOrderStatus,
   normalizePaymentMethod,
   normalizeSpecialRequestStatus,
@@ -323,4 +325,54 @@ test('payment method normalization, special request codes, and message validatio
 
   assert.equal(validateMessageBody('Hello studio'), null);
   assert.ok(validateMessageBody('   '));
+
+  assert.equal(isOrderActive('Not Viewed'), true);
+  assert.equal(isOrderActive('Ready to be Picked Up'), true);
+  assert.equal(isOrderActive('Picked Up'), false);
+  assert.equal(isOrderActive('Cancelled'), false);
+
+  const sampleOrders = [
+    {
+      id: 'ord-1',
+      orderCode: 'LB-1001',
+      ownerId: 'user-a',
+      serviceType: '3d-print' as const,
+      status: 'Picked Up' as const,
+      customerName: 'Alex',
+      customerEmail: 'alex@example.com',
+      projectTitle: 'Done Part',
+      materialId: 'm1',
+      materialLabel: 'PLA Basic',
+      quantity: 1,
+      rushOrder: false,
+      paymentMethod: 'Cash' as const,
+      specsSummary: '100g · 2h',
+      unitPrice: 12,
+      totalPrice: 12,
+      createdAt: '2026-12-16T00:00:00Z',
+      updatedAt: '2026-12-16T00:00:00Z',
+    },
+    {
+      id: 'ord-2',
+      orderCode: 'LB-1002',
+      ownerId: 'user-a',
+      serviceType: '3d-print' as const,
+      status: 'Printing' as const,
+      customerName: 'Alex',
+      customerEmail: 'alex@example.com',
+      projectTitle: 'Active Part',
+      materialId: 'm1',
+      materialLabel: 'PLA Basic',
+      quantity: 1,
+      rushOrder: false,
+      paymentMethod: 'Cash App' as const,
+      specsSummary: '100g · 2h',
+      unitPrice: 12,
+      totalPrice: 12,
+      createdAt: '2026-12-16T01:00:00Z',
+      updatedAt: '2026-12-16T01:00:00Z',
+    },
+  ];
+  assert.equal(findActiveUserOrder(sampleOrders, 'user-a')?.id, 'ord-2');
+  assert.equal(findActiveUserOrder(sampleOrders, 'user-b'), null);
 });

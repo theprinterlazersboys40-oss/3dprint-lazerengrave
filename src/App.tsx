@@ -4,7 +4,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { HelpGuideView } from './components/HelpGuideView';
 import { InventoryManagerView } from './components/InventoryManagerView';
 import { LaserServiceView } from './components/LaserServiceView';
-import { OrderTrackerView } from './components/OrderTrackerView';
+import { OrderTrackerView, type SubmittedTicketNotice } from './components/OrderTrackerView';
 import { PricingManagerView } from './components/PricingManagerView';
 import { PrintServiceView } from './components/PrintServiceView';
 import { SpecialRequestsView } from './components/SpecialRequestsView';
@@ -21,7 +21,6 @@ import {
   createSpecialRequestInFirestore,
   deleteLaserMaterialInFirestore,
   deletePrintMaterialInFirestore,
-  fetchOrdersForUser,
   fetchPublicCatalog,
   isUserAdmin,
   saveLaserPricingToFirestore,
@@ -32,6 +31,7 @@ import {
   signInWithGoogle,
   signOutAccount,
   subscribeToOrderMessages,
+  subscribeToOrders,
   subscribeToSpecialRequestMessages,
   subscribeToSpecialRequests,
   updateOrderStatusInFirestore,
@@ -56,10 +56,9 @@ import type {
   ThreadMessage,
 } from './types/fabrication';
 import {
+  findActiveUserOrder,
   generateOrderCode,
   generateSpecialRequestCode,
-  normalizeOrderStatus,
-  normalizePaymentMethod,
 } from './utils/fabricationLogic';
 
 const STORAGE_KEYS = {
@@ -67,7 +66,6 @@ const STORAGE_KEYS = {
   laserPricing: 'lb_laser_pricing_v2',
   printMaterials: 'lb_print_materials_v2',
   laserMaterials: 'lb_laser_materials_v2',
-  localOrders: 'lb_local_orders_v3',
 } as const;
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -88,26 +86,13 @@ function writeStorage<T>(key: string, value: T): void {
   }
 }
 
-function readLocalOrders(): FabricationOrder[] {
-  try {
-    window.localStorage.removeItem('lb_local_orders_v2');
-  } catch {
-    // Ignore storage cleanup errors
-  }
-  const stored = readStorage<FabricationOrder[]>(STORAGE_KEYS.localOrders, []);
-  if (!Array.isArray(stored)) return [];
-  return stored
-    .filter((item) => item && typeof item.id === 'string' && !item.id.startsWith('demo-order-'))
-    .map((item) => ({
-      ...item,
-      status: normalizeOrderStatus(item.status),
-      paymentMethod: normalizePaymentMethod(item.paymentMethod),
-    }));
-}
-
 function StudioApp() {
   const [activeTab, setActiveTab] = useState<AppTab>('print');
   const [helpFocusSection, setHelpFocusSection] = useState<'top' | 'filaments'>('top');
+  const [selectedTrackerOrderId, setSelectedTrackerOrderId] = useState<string>('');
+  const [recentSubmittedTicket, setRecentSubmittedTicket] = useState<SubmittedTicketNotice | null>(
+    null
+  );
 
   const handleSelectTab = useCallback((tab: AppTab, helpFocus: 'top' | 'filaments' = 'top') => {
     setHelpFocusSection(helpFocus);
@@ -136,12 +121,16 @@ function StudioApp() {
   const [laserMaterials, setLaserMaterials] = useState<LaserMaterialItem[]>(() =>
     readStorage(STORAGE_KEYS.laserMaterials, DEFAULT_LASER_MATERIALS)
   );
-  const [orders, setOrders] = useState<FabricationOrder[]>(() => readLocalOrders());
+  const [orders, setOrders] = useState<FabricationOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState<boolean>(false);
   const [specialRequests, setSpecialRequests] = useState<SpecialRequest[]>([]);
   const [specialRequestsLoading, setSpecialRequestsLoading] = useState<boolean>(false);
 
   const admin = useMemo(() => isUserAdmin(user), [user]);
+  const activeUserOrder = useMemo(
+    () => findActiveUserOrder(orders, user?.uid),
+    [orders, user?.uid]
+  );
 
   // Subscribe to Firebase Auth readiness
   useEffect(() => {
@@ -185,21 +174,21 @@ function StudioApp() {
     };
   }, []);
 
-  // Load orders from Firestore whenever auth resolves with a verified user
+  // Subscribe to live orders from Firestore whenever auth resolves with a verified user
   useEffect(() => {
     if (!authReady) return;
-    if (!user) {
-      setOrders(readLocalOrders());
+    if (!user || !user.emailVerified) {
+      setOrders([]);
+      setOrdersLoading(false);
       return;
     }
 
     let cancelled = false;
-    async function loadUserOrders() {
-      if (!user) return;
-      setOrdersLoading(true);
-      try {
-        // If studio admin signs in and Firestore catalog is empty, seed initial spreadsheet & pricing once
-        if (admin) {
+    setOrdersLoading(true);
+
+    if (admin) {
+      void (async () => {
+        try {
           const catalog = await fetchPublicCatalog();
           if (catalog.printMaterials.length === 0 || !catalog.printPricing) {
             await seedCatalogToFirestore({
@@ -220,18 +209,29 @@ function StudioApp() {
               writeStorage(STORAGE_KEYS.laserMaterials, DEFAULT_LASER_MATERIALS);
             }
           }
+        } catch (err) {
+          console.error('Admin catalog seed check error:', err);
         }
-        const remoteOrders = await fetchOrdersForUser(user, admin);
+      })();
+    }
+
+    const unsubscribe = subscribeToOrders(
+      user,
+      admin,
+      (remoteOrders) => {
         if (!cancelled) {
           setOrders(remoteOrders);
+          setOrdersLoading(false);
         }
-      } finally {
+      },
+      () => {
         if (!cancelled) setOrdersLoading(false);
       }
-    }
-    void loadUserOrders();
+    );
+
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [authReady, user, admin]);
 
@@ -374,6 +374,15 @@ function StudioApp() {
       customerName: string;
       customerEmail: string;
     }): Promise<string> => {
+      if (!user || !user.emailVerified) {
+        throw new Error('Please sign in with Google before submitting an order.');
+      }
+      if (activeUserOrder) {
+        throw new Error(
+          `You already have an active order (${activeUserOrder.orderCode}). Only 1 active order is allowed at a time.`
+        );
+      }
+
       const orderCode = generateOrderCode(orders.map((o) => o.orderCode));
       const now = new Date().toISOString();
       const primaryMaterial = payload.materials[0];
@@ -398,7 +407,7 @@ function StudioApp() {
       const newOrder: FabricationOrder = {
         id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         orderCode,
-        ownerId: user?.uid || 'local-guest',
+        ownerId: user.uid,
         serviceType: '3d-print',
         status: 'Not Viewed',
         customerName: payload.customerName,
@@ -422,18 +431,20 @@ function StudioApp() {
         updatedAt: now,
       };
 
-      if (user && user.emailVerified) {
-        await createOrderInFirestore(newOrder, user.uid);
-      }
+      await createOrderInFirestore(newOrder, user.uid);
 
-      setOrders((prev) => {
-        const next = [newOrder, ...prev];
-        if (!user) writeStorage(STORAGE_KEYS.localOrders, next);
-        return next;
+      setOrders((prev) => (prev.some((o) => o.id === newOrder.id) ? prev : [newOrder, ...prev]));
+      setSelectedTrackerOrderId(newOrder.id);
+      setRecentSubmittedTicket({
+        orderId: newOrder.id,
+        orderCode,
+        paymentMethod: payload.paymentMethod,
+        totalPrice: payload.totalPrice,
       });
+      handleSelectTab('tracker');
       return orderCode;
     },
-    [orders, user]
+    [activeUserOrder, handleSelectTab, orders, user]
   );
 
   const handleSubmitLaserOrder = useCallback(
@@ -455,12 +466,21 @@ function StudioApp() {
       customerName: string;
       customerEmail: string;
     }): Promise<string> => {
+      if (!user || !user.emailVerified) {
+        throw new Error('Please sign in with Google before submitting an order.');
+      }
+      if (activeUserOrder) {
+        throw new Error(
+          `You already have an active order (${activeUserOrder.orderCode}). Only 1 active order is allowed at a time.`
+        );
+      }
+
       const orderCode = generateOrderCode(orders.map((o) => o.orderCode));
       const now = new Date().toISOString();
       const newOrder: FabricationOrder = {
         id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         orderCode,
-        ownerId: user?.uid || 'local-guest',
+        ownerId: user.uid,
         serviceType: 'laser',
         status: 'Not Viewed',
         customerName: payload.customerName,
@@ -484,18 +504,20 @@ function StudioApp() {
         updatedAt: now,
       };
 
-      if (user && user.emailVerified) {
-        await createOrderInFirestore(newOrder, user.uid);
-      }
+      await createOrderInFirestore(newOrder, user.uid);
 
-      setOrders((prev) => {
-        const next = [newOrder, ...prev];
-        if (!user) writeStorage(STORAGE_KEYS.localOrders, next);
-        return next;
+      setOrders((prev) => (prev.some((o) => o.id === newOrder.id) ? prev : [newOrder, ...prev]));
+      setSelectedTrackerOrderId(newOrder.id);
+      setRecentSubmittedTicket({
+        orderId: newOrder.id,
+        orderCode,
+        paymentMethod: payload.paymentMethod,
+        totalPrice: payload.totalPrice,
       });
+      handleSelectTab('tracker');
       return orderCode;
     },
-    [orders, user]
+    [activeUserOrder, handleSelectTab, orders, user]
   );
 
   const handleUpdateOrderStatus = useCallback(
@@ -510,15 +532,12 @@ function StudioApp() {
         }
       }
 
-      if (user && user.emailVerified) {
-        await updateOrderStatusInFirestore(orderId, status);
-      }
+      if (!user || !user.emailVerified) return;
+      await updateOrderStatusInFirestore(orderId, status);
       const now = new Date().toISOString();
-      setOrders((prev) => {
-        const next = prev.map((o) => (o.id === orderId ? { ...o, status, updatedAt: now } : o));
-        if (!user) writeStorage(STORAGE_KEYS.localOrders, next);
-        return next;
-      });
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status, updatedAt: now } : o))
+      );
     },
     [admin, orders, user]
   );
@@ -637,6 +656,10 @@ function StudioApp() {
             materials={printMaterials}
             defaultCustomerName={user?.displayName || ''}
             defaultCustomerEmail={user?.email || ''}
+            isSignedIn={Boolean(user)}
+            isEmailVerified={Boolean(user?.emailVerified)}
+            activeOrder={activeUserOrder}
+            onSignIn={handleSignIn}
             onSubmitOrder={handleSubmitPrintOrder}
             onNavigateToTracker={() => handleSelectTab('tracker')}
             onNavigateToHelp={(section) =>
@@ -651,6 +674,10 @@ function StudioApp() {
             materials={laserMaterials}
             defaultCustomerName={user?.displayName || ''}
             defaultCustomerEmail={user?.email || ''}
+            isSignedIn={Boolean(user)}
+            isEmailVerified={Boolean(user?.emailVerified)}
+            activeOrder={activeUserOrder}
+            onSignIn={handleSignIn}
             onSubmitOrder={handleSubmitLaserOrder}
             onNavigateToTracker={() => handleSelectTab('tracker')}
           />
@@ -681,6 +708,10 @@ function StudioApp() {
             isSignedIn={Boolean(user)}
             isEmailVerified={Boolean(user?.emailVerified)}
             canManageOrders={admin}
+            selectedOrderId={selectedTrackerOrderId}
+            onSelectOrderId={setSelectedTrackerOrderId}
+            recentSubmittedTicket={recentSubmittedTicket}
+            onDismissRecentTicket={() => setRecentSubmittedTicket(null)}
             onSignIn={handleSignIn}
             onUpdateStatus={handleUpdateOrderStatus}
             subscribeMessages={handleSubscribeOrderMessages}

@@ -13,9 +13,8 @@ import {
 import { FILAMENT_TYPE_GUIDES } from '../data/defaults';
 import {
   MAX_FILAMENTS_PER_ORDER,
-  PAYMENT_METHODS,
-  PICKUP_ROOM_LABEL,
   PLA_TYPES,
+  type FabricationOrder,
   type PaymentMethod,
   type PlaType,
   type PrintMaterialItem,
@@ -28,6 +27,7 @@ import {
   parseMakerWorldUrl,
   validatePrintOrderInput,
 } from '../utils/fabricationLogic';
+import { OrderSubmitBar } from './OrderSubmitBar';
 
 interface ByoFilamentSlot {
   id: string;
@@ -40,6 +40,10 @@ interface PrintServiceViewProps {
   materials: PrintMaterialItem[];
   defaultCustomerName: string;
   defaultCustomerEmail: string;
+  isSignedIn: boolean;
+  isEmailVerified: boolean;
+  activeOrder: FabricationOrder | null;
+  onSignIn: () => void;
   onSubmitOrder: (payload: {
     projectTitle: string;
     makerWorldUrl?: string;
@@ -89,6 +93,10 @@ export function PrintServiceView({
   materials,
   defaultCustomerName,
   defaultCustomerEmail,
+  isSignedIn,
+  isEmailVerified,
+  activeOrder,
+  onSignIn,
   onSubmitOrder,
   onNavigateToTracker,
   onNavigateToHelp,
@@ -147,12 +155,8 @@ export function PrintServiceView({
   const [notes, setNotes] = useState<string>('');
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitError, setSubmitError] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [submittedTicket, setSubmittedTicket] = useState<{
-    code: string;
-    paymentMethod: PaymentMethod;
-    totalPrice: number;
-  } | null>(null);
   const [heroImgFailed, setHeroImgFailed] = useState<boolean>(false);
   const [openHelpId, setOpenHelpId] = useState<
     'filament-weight' | 'total-weight' | 'print-time' | null
@@ -410,7 +414,18 @@ export function PrintServiceView({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmittedTicket(null);
+    setSubmitError('');
+
+    if (!isSignedIn || !isEmailVerified) {
+      setSubmitError('Please sign in with Google before submitting your order.');
+      return;
+    }
+    if (activeOrder) {
+      setSubmitError(
+        `You already have an active order (${activeOrder.orderCode}). Only 1 active order is allowed at a time.`
+      );
+      return;
+    }
 
     const isByo = filamentSource === 'byo';
     const validation = validatePrintOrderInput({
@@ -464,7 +479,7 @@ export function PrintServiceView({
         );
       }
 
-      const code = await onSubmitOrder({
+      await onSubmitOrder({
         projectTitle: projectTitle.trim(),
         makerWorldUrl: parsedMakerWorld.isValid ? parsedMakerWorld.normalizedUrl : undefined,
         makerWorldModelId: parsedMakerWorld.isValid ? parsedMakerWorld.modelId : undefined,
@@ -488,11 +503,8 @@ export function PrintServiceView({
         customerName: customerName.trim(),
         customerEmail: customerEmail.trim(),
       });
-      setSubmittedTicket({
-        code,
-        paymentMethod,
-        totalPrice: quote.totalPrice,
-      });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Unable to submit your order right now.');
     } finally {
       setSubmitting(false);
     }
@@ -1341,87 +1353,20 @@ export function PrintServiceView({
             </div>
           </div>
 
-          {/* Confirmation Banner or Submit */}
-          {submittedTicket && (
-            <div className="bg-white border-2 border-[#16A34A] rounded-xl p-6 space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="space-y-1">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#16A34A]">
-                    Order Submitted — No Payment Taken Online
-                  </p>
-                  <p className="text-lg font-semibold text-[#18181B]">
-                    Ticket Number:{' '}
-                    <span className="font-mono tabular-nums text-[#C2410C]">
-                      {submittedTicket.code}
-                    </span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={onNavigateToTracker}
-                  className="px-4 py-2 text-xs font-medium text-white bg-[#18181B] rounded-lg hover:bg-[#27272A] transition-colors whitespace-nowrap"
-                >
-                  Track Ticket {submittedTicket.code}
-                </button>
-              </div>
-              <div className="bg-[#FFF7ED] border border-[#FDBA74] rounded-lg p-4 text-xs text-[#7C2D12] space-y-1">
-                <p className="font-semibold text-[#18181B]">
-                  Physical Ticket Pickup &amp; Payment: {PICKUP_ROOM_LABEL}
-                </p>
-                <p>
-                  Go to <strong>{PICKUP_ROOM_LABEL}</strong> to pick up your physical ticket and pay{' '}
-                  <strong className="font-mono tabular-nums">
-                    {formatCurrency(submittedTicket.totalPrice)}
-                  </strong>{' '}
-                  with <strong>{submittedTicket.paymentMethod}</strong> to receive your ticket.
-                </p>
-              </div>
-            </div>
-          )}
-
-          <div className="bg-white border border-[#E2E2DF] rounded-xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <div>
-                <span className="block text-xs font-semibold text-[#18181B]">
-                  Payment Type (Pay at Pickup)
-                </span>
-                <span className="block text-[11px] text-[#52525B]">
-                  No charge at submit — pay at {PICKUP_ROOM_LABEL}
-                </span>
-              </div>
-              <div
-                role="group"
-                aria-label="Payment type"
-                className="inline-flex items-center gap-1 p-1 bg-[#EFEFED] rounded-lg"
-              >
-                {PAYMENT_METHODS.map((method) => (
-                  <button
-                    key={method}
-                    type="button"
-                    aria-pressed={paymentMethod === method}
-                    onClick={() => setPaymentMethod(method)}
-                    className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                      paymentMethod === method
-                        ? 'bg-white text-[#18181B] shadow-sm ring-1 ring-[#C2410C]'
-                        : 'text-[#52525B] hover:text-[#18181B]'
-                    }`}
-                  >
-                    {method}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full sm:w-auto px-7 py-3.5 text-sm font-semibold text-white bg-[#C2410C] rounded-lg hover:bg-[#9A3412] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
-            >
-              {submitting
-                ? 'Submitting 3D Print Order...'
-                : `Submit 3D Print Order · ${formatCurrency(quote.totalPrice)}`}
-            </button>
-          </div>
+          <OrderSubmitBar
+            paymentMethod={paymentMethod}
+            onChangePaymentMethod={setPaymentMethod}
+            totalPrice={quote.totalPrice}
+            submitting={submitting}
+            submitLabel="Submit 3D Print Order"
+            submittingLabel="Submitting 3D Print Order..."
+            isSignedIn={isSignedIn}
+            isEmailVerified={isEmailVerified}
+            onSignIn={onSignIn}
+            activeOrder={activeOrder}
+            onNavigateToTracker={onNavigateToTracker}
+            submitError={submitError}
+          />
         </form>
 
         {/* Contiguous Right-Column Quote Summary */}
