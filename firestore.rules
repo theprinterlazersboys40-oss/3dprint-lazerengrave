@@ -76,12 +76,25 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.firebase.sign_in_provider == 'google.com'
+      );
     }
 
     function isAdmin() {
       return isVerifiedUser() && (
-        request.auth.token.email.lower() == 'theprinterlazersboys40@gmail.com' ||
+        (
+          'email' in request.auth.token &&
+          request.auth.token.email is string &&
+          request.auth.token.email.lower() in [
+            'theprinterlazersboys40@gmail.com',
+            'jayshawncof@sics.org',
+            'swalsh@sics.org',
+            'oscardil@sics.org',
+            'camrich@sics.org'
+          ]
+        ) ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -90,32 +103,85 @@ service cloud.firestore {
       return hex is string && hex.size() == 7 && hex.matches('^#[0-9A-Fa-f]{6}$');
     }
 
+    function isValidGramRate(val) {
+      return val is number && val >= 0 && val <= 100;
+    }
+
     function isValidPrintPricing(data) {
       return data.keys().hasAll([
         'setupFee', 'hourlyRate', 'plaBasicPerGram', 'petgBasicPerGram',
         'absPerGram', 'plaCfPerGram', 'plaSupportPerGram', 'plaFilamentPerGram',
         'mattePlaPerGram', 'silkPlaPerGram', 'plaPlusPerGram', 'marblePlaPerGram',
+        'plaLitePerGram', 'plaMetalPerGram', 'plaSparklePerGram', 'plaGalaxyPerGram',
+        'plaWoodPerGram', 'plaTranslucentPerGram', 'plaGlowPerGram', 'plaAeroPerGram',
+        'plaPurePerGram', 'petgHfPerGram', 'petgMattePerGram', 'petgTranslucentPerGram',
+        'petgCfPerGram', 'absGfPerGram', 'asaPerGram', 'asaCfPerGram', 'asaAeroPerGram',
+        'tpu95aHfPerGram', 'tpu90aPerGram', 'tpu85aPerGram', 'tpu75aPerGram', 'tpuForAmsPerGram',
+        'pahtCfPerGram', 'pa6CfPerGram', 'pa6GfPerGram', 'ppaCfPerGram', 'petCfPerGram',
+        'pcPerGram', 'pcFrPerGram', 'ppsCfPerGram', 'supportPlaPetgPerGram',
+        'supportAbsPerGram', 'pvaPerGram',
         'fineLayerMultiplier', 'rushMultiplier', 'bulkDiscountFivePct',
         'bulkDiscountTenPct', 'minimumOrderTotal', 'updatedBy', 'updatedAt'
       ]) && data.keys().hasOnly([
         'setupFee', 'hourlyRate', 'plaBasicPerGram', 'petgBasicPerGram',
         'absPerGram', 'plaCfPerGram', 'plaSupportPerGram', 'plaFilamentPerGram',
         'mattePlaPerGram', 'silkPlaPerGram', 'plaPlusPerGram', 'marblePlaPerGram',
+        'plaLitePerGram', 'plaMetalPerGram', 'plaSparklePerGram', 'plaGalaxyPerGram',
+        'plaWoodPerGram', 'plaTranslucentPerGram', 'plaGlowPerGram', 'plaAeroPerGram',
+        'plaPurePerGram', 'petgHfPerGram', 'petgMattePerGram', 'petgTranslucentPerGram',
+        'petgCfPerGram', 'absGfPerGram', 'asaPerGram', 'asaCfPerGram', 'asaAeroPerGram',
+        'tpu95aHfPerGram', 'tpu90aPerGram', 'tpu85aPerGram', 'tpu75aPerGram', 'tpuForAmsPerGram',
+        'pahtCfPerGram', 'pa6CfPerGram', 'pa6GfPerGram', 'ppaCfPerGram', 'petCfPerGram',
+        'pcPerGram', 'pcFrPerGram', 'ppsCfPerGram', 'supportPlaPetgPerGram',
+        'supportAbsPerGram', 'pvaPerGram',
         'fineLayerMultiplier', 'rushMultiplier', 'bulkDiscountFivePct',
         'bulkDiscountTenPct', 'minimumOrderTotal', 'updatedBy', 'updatedAt'
       ]) &&
       data.setupFee is number && data.setupFee >= 0 && data.setupFee <= 1000 &&
       data.hourlyRate is number && data.hourlyRate >= 0 && data.hourlyRate <= 1000 &&
-      data.plaBasicPerGram is number && data.plaBasicPerGram >= 0 && data.plaBasicPerGram <= 100 &&
-      data.petgBasicPerGram is number && data.petgBasicPerGram >= 0 && data.petgBasicPerGram <= 100 &&
-      data.absPerGram is number && data.absPerGram >= 0 && data.absPerGram <= 100 &&
-      data.plaCfPerGram is number && data.plaCfPerGram >= 0 && data.plaCfPerGram <= 100 &&
-      data.plaSupportPerGram is number && data.plaSupportPerGram >= 0 && data.plaSupportPerGram <= 100 &&
-      data.plaFilamentPerGram is number && data.plaFilamentPerGram >= 0 && data.plaFilamentPerGram <= 100 &&
-      data.mattePlaPerGram is number && data.mattePlaPerGram >= 0 && data.mattePlaPerGram <= 100 &&
-      data.silkPlaPerGram is number && data.silkPlaPerGram >= 0 && data.silkPlaPerGram <= 100 &&
-      data.plaPlusPerGram is number && data.plaPlusPerGram >= 0 && data.plaPlusPerGram <= 100 &&
-      data.marblePlaPerGram is number && data.marblePlaPerGram >= 0 && data.marblePlaPerGram <= 100 &&
+      isValidGramRate(data.plaBasicPerGram) &&
+      isValidGramRate(data.petgBasicPerGram) &&
+      isValidGramRate(data.absPerGram) &&
+      isValidGramRate(data.plaCfPerGram) &&
+      isValidGramRate(data.plaSupportPerGram) &&
+      isValidGramRate(data.plaFilamentPerGram) &&
+      isValidGramRate(data.mattePlaPerGram) &&
+      isValidGramRate(data.silkPlaPerGram) &&
+      isValidGramRate(data.plaPlusPerGram) &&
+      isValidGramRate(data.marblePlaPerGram) &&
+      isValidGramRate(data.plaLitePerGram) &&
+      isValidGramRate(data.plaMetalPerGram) &&
+      isValidGramRate(data.plaSparklePerGram) &&
+      isValidGramRate(data.plaGalaxyPerGram) &&
+      isValidGramRate(data.plaWoodPerGram) &&
+      isValidGramRate(data.plaTranslucentPerGram) &&
+      isValidGramRate(data.plaGlowPerGram) &&
+      isValidGramRate(data.plaAeroPerGram) &&
+      isValidGramRate(data.plaPurePerGram) &&
+      isValidGramRate(data.petgHfPerGram) &&
+      isValidGramRate(data.petgMattePerGram) &&
+      isValidGramRate(data.petgTranslucentPerGram) &&
+      isValidGramRate(data.petgCfPerGram) &&
+      isValidGramRate(data.absGfPerGram) &&
+      isValidGramRate(data.asaPerGram) &&
+      isValidGramRate(data.asaCfPerGram) &&
+      isValidGramRate(data.asaAeroPerGram) &&
+      isValidGramRate(data.tpu95aHfPerGram) &&
+      isValidGramRate(data.tpu90aPerGram) &&
+      isValidGramRate(data.tpu85aPerGram) &&
+      isValidGramRate(data.tpu75aPerGram) &&
+      isValidGramRate(data.tpuForAmsPerGram) &&
+      isValidGramRate(data.pahtCfPerGram) &&
+      isValidGramRate(data.pa6CfPerGram) &&
+      isValidGramRate(data.pa6GfPerGram) &&
+      isValidGramRate(data.ppaCfPerGram) &&
+      isValidGramRate(data.petCfPerGram) &&
+      isValidGramRate(data.pcPerGram) &&
+      isValidGramRate(data.pcFrPerGram) &&
+      isValidGramRate(data.ppsCfPerGram) &&
+      isValidGramRate(data.supportPlaPetgPerGram) &&
+      isValidGramRate(data.supportAbsPerGram) &&
+      isValidGramRate(data.pvaPerGram) &&
       data.fineLayerMultiplier is number && data.fineLayerMultiplier >= 1 && data.fineLayerMultiplier <= 10 &&
       data.rushMultiplier is number && data.rushMultiplier >= 1 && data.rushMultiplier <= 10 &&
       data.bulkDiscountFivePct is number && data.bulkDiscountFivePct >= 0 && data.bulkDiscountFivePct <= 80 &&
@@ -129,12 +195,12 @@ service cloud.firestore {
     function isValidLaserPricing(data) {
       return data.keys().hasAll([
         'setupFee', 'engraveRatePerSqCm', 'cutRatePerLinearCm', 'passMultiplier',
-        'highDetailDpiMultiplier', 'materialMarkupPct', 'rushMultiplier',
-        'bulkDiscountTenPct', 'minimumOrderTotal', 'updatedBy', 'updatedAt'
+        'highDetailDpiMultiplier', 'materialMarkupPct', 'byoItemPrice', 'stainPricePerItem',
+        'rushMultiplier', 'bulkDiscountTenPct', 'minimumOrderTotal', 'updatedBy', 'updatedAt'
       ]) && data.keys().hasOnly([
         'setupFee', 'engraveRatePerSqCm', 'cutRatePerLinearCm', 'passMultiplier',
-        'highDetailDpiMultiplier', 'materialMarkupPct', 'rushMultiplier',
-        'bulkDiscountTenPct', 'minimumOrderTotal', 'updatedBy', 'updatedAt'
+        'highDetailDpiMultiplier', 'materialMarkupPct', 'byoItemPrice', 'stainPricePerItem',
+        'rushMultiplier', 'bulkDiscountTenPct', 'minimumOrderTotal', 'updatedBy', 'updatedAt'
       ]) &&
       data.setupFee is number && data.setupFee >= 0 && data.setupFee <= 1000 &&
       data.engraveRatePerSqCm is number && data.engraveRatePerSqCm >= 0 && data.engraveRatePerSqCm <= 100 &&
@@ -142,6 +208,8 @@ service cloud.firestore {
       data.passMultiplier is number && data.passMultiplier >= 0 && data.passMultiplier <= 10 &&
       data.highDetailDpiMultiplier is number && data.highDetailDpiMultiplier >= 1 && data.highDetailDpiMultiplier <= 10 &&
       data.materialMarkupPct is number && data.materialMarkupPct >= 0 && data.materialMarkupPct <= 300 &&
+      data.byoItemPrice is number && data.byoItemPrice >= 0 && data.byoItemPrice <= 1000 &&
+      data.stainPricePerItem is number && data.stainPricePerItem >= 0 && data.stainPricePerItem <= 1000 &&
       data.rushMultiplier is number && data.rushMultiplier >= 1 && data.rushMultiplier <= 10 &&
       data.bulkDiscountTenPct is number && data.bulkDiscountTenPct >= 0 && data.bulkDiscountTenPct <= 80 &&
       data.minimumOrderTotal is number && data.minimumOrderTotal >= 0 && data.minimumOrderTotal <= 1000 &&
@@ -162,8 +230,14 @@ service cloud.firestore {
       ]) &&
       data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
       data.plaType in [
-        'PLA Basic', 'PETG Basic', 'ABS', 'PLA CF', 'PLA Support',
-        'PLA Filament', 'Matte PLA', 'Silk PLA', 'PLA+', 'Marble PLA'
+        'PLA Basic', 'Matte PLA', 'Silk PLA', 'PLA+', 'Marble PLA',
+        'PLA Filament', 'PLA Lite', 'PLA Metal', 'PLA Sparkle', 'PLA Galaxy',
+        'PLA Wood', 'PLA Translucent', 'PLA Glow', 'PLA Aero', 'PLA Pure', 'PLA CF',
+        'PETG Basic', 'PETG HF', 'PETG Matte', 'PETG Translucent', 'PETG-CF',
+        'ABS', 'ABS-GF', 'ASA', 'ASA-CF', 'ASA Aero',
+        'TPU 95A HF', 'TPU 90A', 'TPU 85A', 'TPU 75A', 'TPU for AMS',
+        'PAHT-CF', 'PA6-CF', 'PA6-GF', 'PPA-CF', 'PET-CF', 'PC', 'PC FR', 'PPS-CF',
+        'PLA Support', 'Support for PLA/PETG', 'Support for ABS', 'PVA'
       ] &&
       data.colorName is string && data.colorName.size() > 0 && data.colorName.size() <= 40 &&
       isValidHex(data.colorHex) &&
@@ -182,12 +256,20 @@ service cloud.firestore {
         'pricePerSheet', 'supportsCut', 'supportsEngrave', 'stockSheets',
         'reorderThresholdSheets', 'swatchHex', 'inStock', 'updatedAt'
       ]) && data.keys().hasOnly([
-        'name', 'category', 'thicknessMm', 'sheetWidthCm', 'sheetHeightCm',
+        'name', 'category', 'itemKind', 'colorName', 'thicknessMm', 'sheetWidthCm', 'sheetHeightCm',
         'pricePerSheet', 'supportsCut', 'supportsEngrave', 'stockSheets',
         'reorderThresholdSheets', 'swatchHex', 'inStock', 'updatedAt'
       ]) &&
       data.name is string && data.name.size() > 0 && data.name.size() <= 80 &&
-      data.category in ['Hardwood', 'Plywood', 'Cast Acrylic', 'Anodized Metal', 'Slate', 'Leather'] &&
+      data.category in [
+        'Hardwood', 'Plywood', 'MDF', 'Softwood', 'Bamboo',
+        'Cast Acrylic', 'Opaque Plastics', 'Silicone & Rubber',
+        'Anodized Metal', 'Coated Metal', 'Stainless Steel', 'Brass & Copper', 'Bare Aluminum',
+        'Slate', 'Ceramic', 'Coated Glass',
+        'Leather', 'Faux Leather', 'Fabric & Felt', 'Cork', 'Paper & Cardstock'
+      ] &&
+      (!('itemKind' in data) || data.itemKind in ['sheet', 'blank']) &&
+      (!('colorName' in data) || (data.colorName is string && data.colorName.size() > 0 && data.colorName.size() <= 40)) &&
       data.thicknessMm is number && data.thicknessMm > 0 && data.thicknessMm <= 100 &&
       data.sheetWidthCm is number && data.sheetWidthCm > 0 && data.sheetWidthCm <= 500 &&
       data.sheetHeightCm is number && data.sheetHeightCm > 0 && data.sheetHeightCm <= 500 &&
@@ -197,6 +279,20 @@ service cloud.firestore {
       data.stockSheets is number && data.stockSheets >= 0 && data.stockSheets <= 100000 &&
       data.reorderThresholdSheets is number && data.reorderThresholdSheets >= 0 && data.reorderThresholdSheets <= 10000 &&
       isValidHex(data.swatchHex) &&
+      data.inStock is bool &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidStainOption(data) {
+      return data.keys().hasAll([
+        'name', 'tone', 'swatchHex', 'inStock', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'name', 'tone', 'swatchHex', 'notes', 'inStock', 'updatedAt'
+      ]) &&
+      data.name is string && data.name.size() > 0 && data.name.size() <= 60 &&
+      data.tone in ['Clear', 'Light', 'Medium', 'Dark'] &&
+      isValidHex(data.swatchHex) &&
+      (!('notes' in data) || (data.notes is string && data.notes.size() <= 120)) &&
       data.inStock is bool &&
       data.updatedAt == request.time;
     }
@@ -211,11 +307,15 @@ service cloud.firestore {
         'orderCode', 'ownerId', 'serviceType', 'status', 'paymentMethod',
         'customerName', 'customerEmail', 'projectTitle', 'makerWorldUrl',
         'makerWorldModelId', 'fileName', 'fileSizeKb', 'materialId',
-        'materialLabel', 'plaType', 'laserMode', 'quantity', 'rushOrder',
-        'specsSummary', 'notes', 'unitPrice', 'totalPrice', 'createdAt', 'updatedAt'
+        'materialLabel', 'plaType', 'laserMode', 'stainId', 'stainLabel',
+        'quantity', 'rushOrder', 'specsSummary', 'notes', 'unitPrice',
+        'totalPrice', 'createdAt', 'updatedAt'
       ]) &&
-      data.orderCode is string && data.orderCode.size() >= 7 && data.orderCode.size() <= 16 &&
-      data.orderCode.matches('^LB-[0-9]{4,8}$') &&
+      data.orderCode is string && data.orderCode.size() >= 7 && data.orderCode.size() <= 20 &&
+      (
+        data.orderCode.matches('^LB-(?:3D|LZ)-[0-9]{4,8}$') ||
+        data.orderCode.matches('^LB-[0-9]{4,8}$')
+      ) &&
       isValidId(data.ownerId) &&
       data.serviceType in ['3d-print', 'laser'] &&
       data.status in ['Not Viewed', 'Viewed', 'Printing', 'Finished', 'Ready to be Picked Up', 'Picked Up', 'Cancelled'] &&
@@ -231,6 +331,8 @@ service cloud.firestore {
       data.materialLabel is string && data.materialLabel.size() > 0 && data.materialLabel.size() <= 100 &&
       (!('plaType' in data) || (data.plaType is string && data.plaType.size() <= 40)) &&
       (!('laserMode' in data) || (data.laserMode is string && data.laserMode.size() <= 40)) &&
+      (!('stainId' in data) || (data.stainId is string && data.stainId.size() > 0 && data.stainId.size() <= 64)) &&
+      (!('stainLabel' in data) || (data.stainLabel is string && data.stainLabel.size() > 0 && data.stainLabel.size() <= 80)) &&
       data.quantity is number && data.quantity >= 1 && data.quantity <= 1000 &&
       data.rushOrder is bool &&
       data.specsSummary is string && data.specsSummary.size() > 0 && data.specsSummary.size() <= 200 &&
@@ -329,6 +431,13 @@ service cloud.firestore {
       allow delete: if isValidId(materialId) && isAdmin();
     }
 
+    match /stainOptions/{stainId} {
+      allow get: if isValidId(stainId);
+      allow list: if true;
+      allow create, update: if isValidId(stainId) && isAdmin() && isValidStainOption(incoming());
+      allow delete: if isValidId(stainId) && isAdmin();
+    }
+
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && (
         isAdmin() ||
@@ -356,12 +465,15 @@ service cloud.firestore {
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])) ||
           (
             existing().ownerId == request.auth.uid &&
-            existing().status == 'Not Viewed' &&
+            existing().status in ['Not Viewed', 'Viewed'] &&
             incoming().status == 'Cancelled' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(orderId) && isAdmin();
+      allow delete: if isValidId(orderId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().ownerId == request.auth.uid && existing().status in ['Picked Up', 'Cancelled'])
+      );
 
       match /messages/{messageId} {
         allow get: if isValidId(orderId) && isValidId(messageId) && isOrderParticipant(orderId);

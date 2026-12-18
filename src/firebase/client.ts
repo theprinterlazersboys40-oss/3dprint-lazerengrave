@@ -1,7 +1,9 @@
 import { initializeApp } from 'firebase/app';
 import {
   GoogleAuthProvider,
+  browserLocalPersistence,
   getAuth,
+  setPersistence,
   signInWithPopup,
   signOut,
   type User,
@@ -27,7 +29,13 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { ADMIN_EMAIL, DEFAULT_PRINT_PRICING } from '../data/defaults';
+import {
+  ADMIN_EMAILS,
+  DEFAULT_LASER_PRICING,
+  DEFAULT_PRINT_PRICING,
+  FILAMENT_RATE_KEY_BY_TYPE,
+  type PrintRateFieldKey,
+} from '../data/defaults';
 import {
   BLUEPRINT_LIMITS,
   type FabricationOrder,
@@ -39,6 +47,7 @@ import {
   type PrintPricingConfig,
   type SpecialRequest,
   type SpecialRequestStatus,
+  type StainOption,
   type ThreadMessage,
 } from '../types/fabrication';
 import {
@@ -51,6 +60,12 @@ import {
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+// Explicitly set browserLocalPersistence so users remain signed in across tabs, refreshes, and domain visits
+void setPersistence(auth, browserLocalPersistence).catch((err) => {
+  console.warn('Firebase auth persistence initialization warning:', err);
+});
+
 const googleProvider = new GoogleAuthProvider();
 
 export enum OperationType {
@@ -118,11 +133,13 @@ export async function testConnection(): Promise<void> {
 void testConnection();
 
 export function isUserAdmin(user: User | null): boolean {
-  if (!user || !user.emailVerified) return false;
-  return user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+  if (!user?.email) return false;
+  const normalized = user.email.trim().toLowerCase();
+  return ADMIN_EMAILS.some((email) => email.toLowerCase() === normalized);
 }
 
 export async function signInWithGoogle(): Promise<User> {
+  await setPersistence(auth, browserLocalPersistence);
   const result = await signInWithPopup(auth, googleProvider);
   return result.user;
 }
@@ -144,35 +161,32 @@ export async function fetchPublicCatalog(): Promise<{
   laserPricing: LaserPricingConfig | null;
   printMaterials: PrintMaterialItem[];
   laserMaterials: LaserMaterialItem[];
+  stainOptions: StainOption[];
 }> {
   let printPricing: PrintPricingConfig | null = null;
   let laserPricing: LaserPricingConfig | null = null;
   const printMaterials: PrintMaterialItem[] = [];
   const laserMaterials: LaserMaterialItem[] = [];
+  const stainOptions: StainOption[] = [];
 
   try {
     const ppSnap = await getDoc(doc(db, 'settings', 'printPricing'));
     if (ppSnap.exists()) {
       const data = ppSnap.data();
+      const hydratedRates = {} as Record<PrintRateFieldKey, number>;
+      for (const fieldKey of Object.values(FILAMENT_RATE_KEY_BY_TYPE)) {
+        const rawVal =
+          fieldKey === 'plaBasicPerGram'
+            ? (data.plaBasicPerGram ?? data.standardPlaPerGram)
+            : fieldKey === 'plaCfPerGram'
+              ? (data.plaCfPerGram ?? data.carbonPlaPerGram)
+              : data[fieldKey];
+        hydratedRates[fieldKey] = Number(rawVal ?? DEFAULT_PRINT_PRICING[fieldKey]);
+      }
       printPricing = {
         setupFee: Number(data.setupFee ?? DEFAULT_PRINT_PRICING.setupFee),
         hourlyRate: Number(data.hourlyRate ?? DEFAULT_PRINT_PRICING.hourlyRate),
-        plaBasicPerGram: Number(
-          data.plaBasicPerGram ?? data.standardPlaPerGram ?? DEFAULT_PRINT_PRICING.plaBasicPerGram
-        ),
-        petgBasicPerGram: Number(data.petgBasicPerGram ?? DEFAULT_PRINT_PRICING.petgBasicPerGram),
-        absPerGram: Number(data.absPerGram ?? DEFAULT_PRINT_PRICING.absPerGram),
-        plaCfPerGram: Number(
-          data.plaCfPerGram ?? data.carbonPlaPerGram ?? DEFAULT_PRINT_PRICING.plaCfPerGram
-        ),
-        plaSupportPerGram: Number(data.plaSupportPerGram ?? DEFAULT_PRINT_PRICING.plaSupportPerGram),
-        plaFilamentPerGram: Number(
-          data.plaFilamentPerGram ?? DEFAULT_PRINT_PRICING.plaFilamentPerGram
-        ),
-        mattePlaPerGram: Number(data.mattePlaPerGram ?? DEFAULT_PRINT_PRICING.mattePlaPerGram),
-        silkPlaPerGram: Number(data.silkPlaPerGram ?? DEFAULT_PRINT_PRICING.silkPlaPerGram),
-        plaPlusPerGram: Number(data.plaPlusPerGram ?? DEFAULT_PRINT_PRICING.plaPlusPerGram),
-        marblePlaPerGram: Number(data.marblePlaPerGram ?? DEFAULT_PRINT_PRICING.marblePlaPerGram),
+        ...hydratedRates,
         fineLayerMultiplier: Number(
           data.fineLayerMultiplier ?? DEFAULT_PRINT_PRICING.fineLayerMultiplier
         ),
@@ -199,15 +213,19 @@ export async function fetchPublicCatalog(): Promise<{
     if (lpSnap.exists()) {
       const data = lpSnap.data();
       laserPricing = {
-        setupFee: Number(data.setupFee),
-        engraveRatePerSqCm: Number(data.engraveRatePerSqCm),
-        cutRatePerLinearCm: Number(data.cutRatePerLinearCm),
-        passMultiplier: Number(data.passMultiplier),
-        highDetailDpiMultiplier: Number(data.highDetailDpiMultiplier),
-        materialMarkupPct: Number(data.materialMarkupPct),
-        rushMultiplier: Number(data.rushMultiplier),
-        bulkDiscountTenPct: Number(data.bulkDiscountTenPct),
-        minimumOrderTotal: Number(data.minimumOrderTotal),
+        setupFee: Number(data.setupFee ?? DEFAULT_LASER_PRICING.setupFee),
+        engraveRatePerSqCm: Number(data.engraveRatePerSqCm ?? DEFAULT_LASER_PRICING.engraveRatePerSqCm),
+        cutRatePerLinearCm: Number(data.cutRatePerLinearCm ?? DEFAULT_LASER_PRICING.cutRatePerLinearCm),
+        passMultiplier: Number(data.passMultiplier ?? DEFAULT_LASER_PRICING.passMultiplier),
+        highDetailDpiMultiplier: Number(
+          data.highDetailDpiMultiplier ?? DEFAULT_LASER_PRICING.highDetailDpiMultiplier
+        ),
+        materialMarkupPct: Number(data.materialMarkupPct ?? DEFAULT_LASER_PRICING.materialMarkupPct),
+        byoItemPrice: Number(data.byoItemPrice ?? DEFAULT_LASER_PRICING.byoItemPrice),
+        stainPricePerItem: Number(data.stainPricePerItem ?? DEFAULT_LASER_PRICING.stainPricePerItem),
+        rushMultiplier: Number(data.rushMultiplier ?? DEFAULT_LASER_PRICING.rushMultiplier),
+        bulkDiscountTenPct: Number(data.bulkDiscountTenPct ?? DEFAULT_LASER_PRICING.bulkDiscountTenPct),
+        minimumOrderTotal: Number(data.minimumOrderTotal ?? DEFAULT_LASER_PRICING.minimumOrderTotal),
         updatedBy: String(data.updatedBy || ''),
         updatedAt: timestampToIso(data.updatedAt),
       };
@@ -248,6 +266,8 @@ export async function fetchPublicCatalog(): Promise<{
         id: docSnap.id,
         name: String(d.name),
         category: d.category,
+        itemKind: d.itemKind === 'blank' ? 'blank' : 'sheet',
+        colorName: d.colorName ? String(d.colorName) : undefined,
         thicknessMm: Number(d.thicknessMm),
         sheetWidthCm: Number(d.sheetWidthCm),
         sheetHeightCm: Number(d.sheetHeightCm),
@@ -265,7 +285,44 @@ export async function fetchPublicCatalog(): Promise<{
     handleFirestoreError(error, OperationType.LIST, 'laserMaterials');
   }
 
-  return { printPricing, laserPricing, printMaterials, laserMaterials };
+  try {
+    const soSnap = await getDocs(query(collection(db, 'stainOptions'), limit(100)));
+    soSnap.forEach((docSnap) => {
+      const d = docSnap.data();
+      stainOptions.push({
+        id: docSnap.id,
+        name: String(d.name),
+        tone: d.tone === 'Clear' || d.tone === 'Light' || d.tone === 'Dark' ? d.tone : 'Medium',
+        swatchHex: String(d.swatchHex),
+        notes: d.notes ? String(d.notes) : undefined,
+        inStock: Boolean(d.inStock),
+        updatedAt: timestampToIso(d.updatedAt),
+      });
+    });
+    stainOptions.sort((a, b) => a.name.localeCompare(b.name));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'stainOptions');
+  }
+
+  return { printPricing, laserPricing, printMaterials, laserMaterials, stainOptions };
+}
+
+function buildPrintPricingPayload(pricing: PrintPricingConfig, uid: string): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    setupFee: Number(pricing.setupFee),
+    hourlyRate: Number(pricing.hourlyRate),
+    fineLayerMultiplier: Number(pricing.fineLayerMultiplier),
+    rushMultiplier: Number(pricing.rushMultiplier),
+    bulkDiscountFivePct: Number(pricing.bulkDiscountFivePct),
+    bulkDiscountTenPct: Number(pricing.bulkDiscountTenPct),
+    minimumOrderTotal: Number(pricing.minimumOrderTotal),
+    updatedBy: sanitizeString(uid, BLUEPRINT_LIMITS.maxIdLength),
+    updatedAt: serverTimestamp(),
+  };
+  for (const fieldKey of Object.values(FILAMENT_RATE_KEY_BY_TYPE)) {
+    payload[fieldKey] = Number(pricing[fieldKey] ?? DEFAULT_PRINT_PRICING[fieldKey]);
+  }
+  return payload;
 }
 
 export async function savePrintPricingToFirestore(
@@ -274,27 +331,7 @@ export async function savePrintPricingToFirestore(
 ): Promise<void> {
   const path = 'settings/printPricing';
   try {
-    await setDoc(doc(db, 'settings', 'printPricing'), {
-      setupFee: Number(pricing.setupFee),
-      hourlyRate: Number(pricing.hourlyRate),
-      plaBasicPerGram: Number(pricing.plaBasicPerGram),
-      petgBasicPerGram: Number(pricing.petgBasicPerGram),
-      absPerGram: Number(pricing.absPerGram),
-      plaCfPerGram: Number(pricing.plaCfPerGram),
-      plaSupportPerGram: Number(pricing.plaSupportPerGram),
-      plaFilamentPerGram: Number(pricing.plaFilamentPerGram),
-      mattePlaPerGram: Number(pricing.mattePlaPerGram),
-      silkPlaPerGram: Number(pricing.silkPlaPerGram),
-      plaPlusPerGram: Number(pricing.plaPlusPerGram),
-      marblePlaPerGram: Number(pricing.marblePlaPerGram),
-      fineLayerMultiplier: Number(pricing.fineLayerMultiplier),
-      rushMultiplier: Number(pricing.rushMultiplier),
-      bulkDiscountFivePct: Number(pricing.bulkDiscountFivePct),
-      bulkDiscountTenPct: Number(pricing.bulkDiscountTenPct),
-      minimumOrderTotal: Number(pricing.minimumOrderTotal),
-      updatedBy: sanitizeString(uid, BLUEPRINT_LIMITS.maxIdLength),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'settings', 'printPricing'), buildPrintPricingPayload(pricing, uid));
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -313,6 +350,8 @@ export async function saveLaserPricingToFirestore(
       passMultiplier: Number(pricing.passMultiplier),
       highDetailDpiMultiplier: Number(pricing.highDetailDpiMultiplier),
       materialMarkupPct: Number(pricing.materialMarkupPct),
+      byoItemPrice: Number(pricing.byoItemPrice ?? DEFAULT_LASER_PRICING.byoItemPrice),
+      stainPricePerItem: Number(pricing.stainPricePerItem ?? DEFAULT_LASER_PRICING.stainPricePerItem),
       rushMultiplier: Number(pricing.rushMultiplier),
       bulkDiscountTenPct: Number(pricing.bulkDiscountTenPct),
       minimumOrderTotal: Number(pricing.minimumOrderTotal),
@@ -357,9 +396,10 @@ export async function deletePrintMaterialInFirestore(id: string): Promise<void> 
 export async function upsertLaserMaterialInFirestore(item: LaserMaterialItem): Promise<void> {
   const path = `laserMaterials/${item.id}`;
   try {
-    await setDoc(doc(db, 'laserMaterials', item.id), {
+    const payload: Record<string, unknown> = {
       name: sanitizeString(item.name, BLUEPRINT_LIMITS.maxMaterialName),
       category: item.category,
+      itemKind: item.itemKind === 'blank' ? 'blank' : 'sheet',
       thicknessMm: Math.max(0.1, Number(item.thicknessMm)),
       sheetWidthCm: Math.max(1, Number(item.sheetWidthCm)),
       sheetHeightCm: Math.max(1, Number(item.sheetHeightCm)),
@@ -371,7 +411,11 @@ export async function upsertLaserMaterialInFirestore(item: LaserMaterialItem): P
       swatchHex: BLUEPRINT_LIMITS.hexPattern.test(item.swatchHex) ? item.swatchHex : '#5C4033',
       inStock: Boolean(item.inStock),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (item.colorName?.trim()) {
+      payload.colorName = sanitizeString(item.colorName, BLUEPRINT_LIMITS.maxColorName);
+    }
+    await setDoc(doc(db, 'laserMaterials', item.id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -386,36 +430,48 @@ export async function deleteLaserMaterialInFirestore(id: string): Promise<void> 
   }
 }
 
+export async function upsertStainOptionInFirestore(item: StainOption): Promise<void> {
+  const path = `stainOptions/${item.id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      name: sanitizeString(item.name, BLUEPRINT_LIMITS.maxStainName),
+      tone: item.tone,
+      swatchHex: BLUEPRINT_LIMITS.hexPattern.test(item.swatchHex) ? item.swatchHex : '#8B4513',
+      inStock: Boolean(item.inStock),
+      updatedAt: serverTimestamp(),
+    };
+    if (item.notes?.trim()) {
+      payload.notes = sanitizeString(item.notes, BLUEPRINT_LIMITS.maxStainNotes);
+    }
+    await setDoc(doc(db, 'stainOptions', item.id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteStainOptionInFirestore(id: string): Promise<void> {
+  const path = `stainOptions/${id}`;
+  try {
+    await deleteDoc(doc(db, 'stainOptions', id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function seedCatalogToFirestore(params: {
   uid: string;
   printPricing: PrintPricingConfig;
   laserPricing: LaserPricingConfig;
   printMaterials: PrintMaterialItem[];
   laserMaterials: LaserMaterialItem[];
+  stainOptions: StainOption[];
 }): Promise<void> {
   try {
     const batch = writeBatch(db);
-    batch.set(doc(db, 'settings', 'printPricing'), {
-      setupFee: Number(params.printPricing.setupFee),
-      hourlyRate: Number(params.printPricing.hourlyRate),
-      plaBasicPerGram: Number(params.printPricing.plaBasicPerGram),
-      petgBasicPerGram: Number(params.printPricing.petgBasicPerGram),
-      absPerGram: Number(params.printPricing.absPerGram),
-      plaCfPerGram: Number(params.printPricing.plaCfPerGram),
-      plaSupportPerGram: Number(params.printPricing.plaSupportPerGram),
-      plaFilamentPerGram: Number(params.printPricing.plaFilamentPerGram),
-      mattePlaPerGram: Number(params.printPricing.mattePlaPerGram),
-      silkPlaPerGram: Number(params.printPricing.silkPlaPerGram),
-      plaPlusPerGram: Number(params.printPricing.plaPlusPerGram),
-      marblePlaPerGram: Number(params.printPricing.marblePlaPerGram),
-      fineLayerMultiplier: Number(params.printPricing.fineLayerMultiplier),
-      rushMultiplier: Number(params.printPricing.rushMultiplier),
-      bulkDiscountFivePct: Number(params.printPricing.bulkDiscountFivePct),
-      bulkDiscountTenPct: Number(params.printPricing.bulkDiscountTenPct),
-      minimumOrderTotal: Number(params.printPricing.minimumOrderTotal),
-      updatedBy: sanitizeString(params.uid, BLUEPRINT_LIMITS.maxIdLength),
-      updatedAt: serverTimestamp(),
-    });
+    batch.set(
+      doc(db, 'settings', 'printPricing'),
+      buildPrintPricingPayload(params.printPricing, params.uid)
+    );
     batch.set(doc(db, 'settings', 'laserPricing'), {
       setupFee: Number(params.laserPricing.setupFee),
       engraveRatePerSqCm: Number(params.laserPricing.engraveRatePerSqCm),
@@ -423,6 +479,10 @@ export async function seedCatalogToFirestore(params: {
       passMultiplier: Number(params.laserPricing.passMultiplier),
       highDetailDpiMultiplier: Number(params.laserPricing.highDetailDpiMultiplier),
       materialMarkupPct: Number(params.laserPricing.materialMarkupPct),
+      byoItemPrice: Number(params.laserPricing.byoItemPrice ?? DEFAULT_LASER_PRICING.byoItemPrice),
+      stainPricePerItem: Number(
+        params.laserPricing.stainPricePerItem ?? DEFAULT_LASER_PRICING.stainPricePerItem
+      ),
       rushMultiplier: Number(params.laserPricing.rushMultiplier),
       bulkDiscountTenPct: Number(params.laserPricing.bulkDiscountTenPct),
       minimumOrderTotal: Number(params.laserPricing.minimumOrderTotal),
@@ -445,9 +505,10 @@ export async function seedCatalogToFirestore(params: {
       });
     }
     for (const item of params.laserMaterials.slice(0, 20)) {
-      batch.set(doc(db, 'laserMaterials', item.id), {
+      const laserPayload: Record<string, unknown> = {
         name: sanitizeString(item.name, BLUEPRINT_LIMITS.maxMaterialName),
         category: item.category,
+        itemKind: item.itemKind === 'blank' ? 'blank' : 'sheet',
         thicknessMm: item.thicknessMm,
         sheetWidthCm: item.sheetWidthCm,
         sheetHeightCm: item.sheetHeightCm,
@@ -459,7 +520,24 @@ export async function seedCatalogToFirestore(params: {
         swatchHex: item.swatchHex,
         inStock: item.inStock,
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (item.colorName?.trim()) {
+        laserPayload.colorName = sanitizeString(item.colorName, BLUEPRINT_LIMITS.maxColorName);
+      }
+      batch.set(doc(db, 'laserMaterials', item.id), laserPayload);
+    }
+    for (const stain of params.stainOptions.slice(0, 20)) {
+      const stainPayload: Record<string, unknown> = {
+        name: sanitizeString(stain.name, BLUEPRINT_LIMITS.maxStainName),
+        tone: stain.tone,
+        swatchHex: stain.swatchHex,
+        inStock: stain.inStock,
+        updatedAt: serverTimestamp(),
+      };
+      if (stain.notes?.trim()) {
+        stainPayload.notes = sanitizeString(stain.notes, BLUEPRINT_LIMITS.maxStainNotes);
+      }
+      batch.set(doc(db, 'stainOptions', stain.id), stainPayload);
     }
     await batch.commit();
   } catch (error) {
@@ -485,6 +563,8 @@ function mapDocToFabricationOrder(id: string, d: Record<string, unknown>): Fabri
     materialLabel: String(d.materialLabel),
     plaType: d.plaType ? String(d.plaType) : undefined,
     laserMode: d.laserMode ? String(d.laserMode) : undefined,
+    stainId: d.stainId ? String(d.stainId) : undefined,
+    stainLabel: d.stainLabel ? String(d.stainLabel) : undefined,
     quantity: Number(d.quantity),
     rushOrder: Boolean(d.rushOrder),
     paymentMethod: normalizePaymentMethod(d.paymentMethod),
@@ -592,6 +672,12 @@ export async function createOrderInFirestore(
     if (order.laserMode) {
       payload.laserMode = sanitizeString(order.laserMode, 40);
     }
+    if (order.stainId) {
+      payload.stainId = sanitizeString(order.stainId, BLUEPRINT_LIMITS.maxStainId);
+    }
+    if (order.stainLabel) {
+      payload.stainLabel = sanitizeString(order.stainLabel, BLUEPRINT_LIMITS.maxStainLabel);
+    }
     if (order.notes) {
       payload.notes = sanitizeString(order.notes, BLUEPRINT_LIMITS.maxNotes);
     }
@@ -599,6 +685,15 @@ export async function createOrderInFirestore(
     await setDoc(doc(db, 'orders', order.id), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteOrderInFirestore(orderId: string): Promise<void> {
+  const path = `orders/${orderId}`;
+  try {
+    await deleteDoc(doc(db, 'orders', orderId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 

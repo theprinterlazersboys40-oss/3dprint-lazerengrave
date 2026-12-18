@@ -38,7 +38,7 @@ export function TopBar({
           onClick={() => onSelectTab('print')}
           className="text-lg font-semibold tracking-tight text-[#18181B] whitespace-nowrap shrink-0 text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#C2410C]"
         >
-          Layer &amp; Beam
+          Layer &amp; Laser Studio
         </button>
 
         {/* Zone 2: Concise single-line text nav links */}

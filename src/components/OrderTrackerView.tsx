@@ -3,6 +3,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
+  Download,
   ExternalLink,
   LogIn,
   Search,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   ORDER_STATUS_STEPS,
+  PICKUP_HOURS_LABEL,
   PICKUP_ROOM_LABEL,
   type FabricationOrder,
   type OrderStatus,
@@ -19,7 +21,12 @@ import {
   type ServiceType,
   type ThreadMessage,
 } from '../types/fabrication';
-import { formatCurrency, getNextOrderStatus, isOrderActive } from '../utils/fabricationLogic';
+import {
+  buildOrdersCsv,
+  formatCurrency,
+  getNextOrderStatus,
+  isOrderActive,
+} from '../utils/fabricationLogic';
 import { MessageThreadPanel } from './MessageThreadPanel';
 
 export interface SubmittedTicketNotice {
@@ -27,6 +34,8 @@ export interface SubmittedTicketNotice {
   orderCode: string;
   paymentMethod: PaymentMethod;
   totalPrice: number;
+  serviceType?: ServiceType;
+  projectTitle?: string;
 }
 
 interface OrderTrackerViewProps {
@@ -42,6 +51,7 @@ interface OrderTrackerViewProps {
   onDismissRecentTicket?: () => void;
   onSignIn: () => void;
   onUpdateStatus: (orderId: string, status: OrderStatus) => Promise<void>;
+  onDeleteOrder?: (orderId: string) => Promise<void>;
   subscribeMessages: (
     orderId: string,
     onMessages: (msgs: ThreadMessage[]) => void
@@ -73,6 +83,7 @@ export function OrderTrackerView({
   onDismissRecentTicket,
   onSignIn,
   onUpdateStatus,
+  onDeleteOrder,
   subscribeMessages,
   onSendMessage,
   onNavigateToPrint,
@@ -85,6 +96,8 @@ export function OrderTrackerView({
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState<boolean>(false);
+  const [confirmCancelOrderId, setConfirmCancelOrderId] = useState<string | null>(null);
+  const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<string | null>(null);
 
   const activeSelectedId = controlledSelectedOrderId ?? internalSelectedOrderId;
   const setSelectedOrderId = (id: string) => {
@@ -133,6 +146,20 @@ export function OrderTrackerView({
     );
   }, [filteredOrders, activeSelectedId]);
 
+  // Queue Position Calculation (orders ahead of this order in the same serviceType queue that are active or Not Viewed/Viewed/Printing)
+  const queuePositionInfo = useMemo(() => {
+    if (!selectedOrder || !isOrderActive(selectedOrder.status)) return null;
+    const sameServiceActive = orders
+      .filter((o) => o.serviceType === selectedOrder.serviceType && isOrderActive(o.status))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const idx = sameServiceActive.findIndex((o) => o.id === selectedOrder.id);
+    if (idx === -1) return null;
+    return {
+      position: idx + 1,
+      totalInQueue: sameServiceActive.length,
+    };
+  }, [orders, selectedOrder]);
+
   useEffect(() => {
     if (!selectedOrder || !isSignedIn || !isEmailVerified) {
       setMessages([]);
@@ -164,6 +191,32 @@ export function OrderTrackerView({
     } finally {
       setUpdatingId(null);
     }
+  };
+
+  const handleDelete = async (orderId: string) => {
+    if (!onDeleteOrder) return;
+    setUpdatingId(orderId);
+    try {
+      await onDeleteOrder(orderId);
+      setConfirmDeleteOrderId(null);
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!canManageOrders || filteredOrders.length === 0) return;
+    const csv = buildOrdersCsv(filteredOrders);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `layer-laser-orders-${dateStamp}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -198,7 +251,7 @@ export function OrderTrackerView({
               Physical Ticket Pickup &amp; Payment: {PICKUP_ROOM_LABEL}
             </p>
             <p>
-              Go to <strong>{PICKUP_ROOM_LABEL}</strong> to pick up your physical ticket and pay{' '}
+              Come to <strong>{PICKUP_ROOM_LABEL}</strong> <strong>{PICKUP_HOURS_LABEL}</strong> to pick up your physical ticket and pay{' '}
               <strong className="font-mono tabular-nums">
                 {formatCurrency(recentSubmittedTicket.totalPrice)}
               </strong>{' '}
@@ -222,7 +275,7 @@ export function OrderTrackerView({
           </p>
         </div>
 
-        <div className="flex items-center gap-6 text-sm">
+        <div className="flex flex-wrap items-center gap-6 text-sm">
           <div>
             <p className="text-xs text-[#52525B]">Active Queue</p>
             <p className="text-xl font-semibold font-mono tabular-nums text-[#18181B]">
@@ -236,6 +289,21 @@ export function OrderTrackerView({
               {orders.length}
             </p>
           </div>
+          {canManageOrders && (
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={filteredOrders.length === 0}
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-[#18181B] bg-[#F8F8F6] border border-[#D4D4D0] rounded-lg hover:bg-[#EFEFED] disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {filteredOrders.length !== orders.length
+                  ? `Export CSV (${filteredOrders.length})`
+                  : 'Export Orders CSV'}
+              </span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -305,7 +373,7 @@ export function OrderTrackerView({
             </p>
             <p className="text-sm text-[#52525B] max-w-md mx-auto">
               Sign in with Google to track your submitted orders, see live studio updates, and
-              message the Layer &amp; Beam team.
+              message the Layer &amp; Laser Studio team.
             </p>
           </div>
           <button
@@ -503,9 +571,20 @@ export function OrderTrackerView({
                 <h2 className="text-lg font-semibold text-[#18181B]">
                   {selectedOrder.projectTitle}
                 </h2>
-                <p className="text-xs text-[#52525B]">
-                  {selectedOrder.customerName} · {selectedOrder.customerEmail}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <p className="text-xs text-[#52525B]">
+                    {selectedOrder.customerName} · {selectedOrder.customerEmail}
+                  </p>
+                  {queuePositionInfo && (
+                    <div className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#FFF7ED] border border-[#FDBA74] rounded-full text-xs font-semibold text-[#C2410C]">
+                      <span>Queue Position:</span>
+                      <span className="font-mono">#{queuePositionInfo.position}</span>
+                      <span className="text-[10px] text-[#7C2D12] font-normal">
+                        (of {queuePositionInfo.totalInQueue})
+                      </span>
+                    </div>
+                  )}
+                </div>
               </div>
 
               {selectedOrder.status !== 'Cancelled' && selectedOrder.status !== 'Picked Up' && (
@@ -518,7 +597,7 @@ export function OrderTrackerView({
                     <p className="mt-0.5">
                       Pick up your physical ticket for{' '}
                       <strong className="font-mono">{selectedOrder.orderCode}</strong> in{' '}
-                      <strong>{PICKUP_ROOM_LABEL}</strong> and pay{' '}
+                      <strong>{PICKUP_ROOM_LABEL}</strong> <strong>{PICKUP_HOURS_LABEL}</strong> and pay{' '}
                       <strong className="font-mono tabular-nums">
                         {formatCurrency(selectedOrder.totalPrice)}
                       </strong>{' '}
@@ -589,6 +668,14 @@ export function OrderTrackerView({
                     {selectedOrder.materialLabel}
                   </span>
                 </div>
+                {selectedOrder.stainLabel && (
+                  <div className="flex justify-between gap-4">
+                    <span className="text-[#52525B]">Wood Stain</span>
+                    <span className="font-medium text-[#18181B] text-right">
+                      {selectedOrder.stainLabel}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between gap-4">
                   <span className="text-[#52525B]">Specs</span>
                   <span className="text-[#18181B] text-right font-mono tabular-nums text-xs">
@@ -605,7 +692,7 @@ export function OrderTrackerView({
                 <div className="flex justify-between gap-4">
                   <span className="text-[#52525B]">Payment Method</span>
                   <span className="font-medium text-[#18181B]">
-                    {selectedOrder.paymentMethod || 'Cash'} (Pay at {PICKUP_ROOM_LABEL})
+                    {selectedOrder.paymentMethod || 'Cash'} (Pay at {PICKUP_ROOM_LABEL} {PICKUP_HOURS_LABEL})
                   </span>
                 </div>
                 {selectedOrder.makerWorldUrl && (
@@ -693,21 +780,199 @@ export function OrderTrackerView({
                         ))}
                       </select>
                     </div>
+
+                    {(selectedOrder.status === 'Picked Up' || selectedOrder.status === 'Cancelled') && (
+                      <div className="pt-2">
+                        {confirmDeleteOrderId === selectedOrder.id ? (
+                          <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3.5 space-y-2.5">
+                            <p className="text-xs font-semibold text-[#991B1B]">
+                              Permanently delete order #{selectedOrder.orderCode}?
+                            </p>
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                disabled={updatingId === selectedOrder.id}
+                                onClick={() => handleDelete(selectedOrder.id)}
+                                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#DC2626] rounded-md hover:bg-[#B91C1C] transition-colors whitespace-nowrap"
+                              >
+                                {updatingId === selectedOrder.id ? 'Deleting...' : 'Confirm Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteOrderId(null)}
+                                className="px-3 py-1.5 text-xs font-medium text-[#18181B] bg-white border border-[#D4D4D0] rounded-md hover:bg-[#EFEFED] transition-colors whitespace-nowrap"
+                              >
+                                Keep Order
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={updatingId === selectedOrder.id}
+                            onClick={() => setConfirmDeleteOrderId(selectedOrder.id)}
+                            className="w-full px-4 py-2.5 text-xs font-medium text-[#DC2626] bg-white border border-[#FECACA] rounded-lg hover:bg-[#FEF2F2] transition-colors"
+                          >
+                            Delete Order (Admin)
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div className="space-y-3">
                     <p className="text-xs text-[#52525B] bg-[#F8F8F6] border border-[#E2E2DF] rounded-lg px-3.5 py-2.5">
-                      Order status is view-only and updated by the studio owner.
+                      Order status is tracked live and advanced by the studio owner.
                     </p>
-                    {selectedOrder.status === 'Not Viewed' && (
-                      <button
-                        type="button"
-                        disabled={updatingId === selectedOrder.id}
-                        onClick={() => handleSelectStatus(selectedOrder.id, 'Cancelled')}
-                        className="w-full px-4 py-2.5 text-xs font-medium text-[#DC2626] bg-white border border-[#FECACA] rounded-lg hover:bg-[#FEF2F2] transition-colors"
-                      >
-                        Cancel Order
-                      </button>
+
+                    {(selectedOrder.status === 'Not Viewed' || selectedOrder.status === 'Viewed') && (
+                      <div>
+                        {confirmCancelOrderId === selectedOrder.id ? (
+                          <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3.5 space-y-2.5">
+                            <p className="text-xs font-semibold text-[#991B1B]">
+                              Cancel ticket #{selectedOrder.orderCode}?
+                            </p>
+                            <p className="text-[11px] text-[#7F1D1D]">
+                              This order has not started printing yet. You can cancel it now. This action cannot be undone.
+                            </p>
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                disabled={updatingId === selectedOrder.id}
+                                onClick={async () => {
+                                  await handleSelectStatus(selectedOrder.id, 'Cancelled');
+                                  setConfirmCancelOrderId(null);
+                                }}
+                                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#DC2626] rounded-md hover:bg-[#B91C1C] transition-colors whitespace-nowrap"
+                              >
+                                {updatingId === selectedOrder.id ? 'Cancelling...' : 'Confirm Cancellation'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCancelOrderId(null)}
+                                className="px-3 py-1.5 text-xs font-medium text-[#18181B] bg-white border border-[#D4D4D0] rounded-md hover:bg-[#EFEFED] transition-colors whitespace-nowrap"
+                              >
+                                Keep Order
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={updatingId === selectedOrder.id}
+                            onClick={() => setConfirmCancelOrderId(selectedOrder.id)}
+                            className="w-full px-4 py-2.5 text-xs font-medium text-[#DC2626] bg-white border border-[#FECACA] rounded-lg hover:bg-[#FEF2F2] transition-colors"
+                          >
+                            Cancel My Order (Before Printing Starts)
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {selectedOrder.status === 'Printing' && (
+                      <div className="p-3 bg-[#FFF7ED] border border-[#FDBA74] rounded-lg text-xs text-[#7C2D12]">
+                        <p className="font-semibold text-[#18181B]">Printing in progress</p>
+                        <p className="mt-0.5">
+                          Fabrication has begun on the studio machines. Orders cannot be cancelled online once set to Printing. Visit {PICKUP_ROOM_LABEL} {PICKUP_HOURS_LABEL} if you need in-person assistance.
+                        </p>
+                      </div>
+                    )}
+
+                    {(selectedOrder.status === 'Finished' || selectedOrder.status === 'Ready to be Picked Up') && (
+                      <div className="p-3 bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg text-xs text-[#166534]">
+                        <p className="font-semibold text-[#18181B]">Ready for pickup</p>
+                        <p className="mt-0.5">
+                          Your job is completed. Come pay via {selectedOrder.paymentMethod || 'Cash'} and pick up your physical ticket at {PICKUP_ROOM_LABEL} {PICKUP_HOURS_LABEL}.
+                        </p>
+                      </div>
+                    )}
+
+                    {selectedOrder.status === 'Picked Up' && (
+                      <div className="space-y-3">
+                        <div className="p-3 bg-[#F8F8F6] border border-[#E2E2DF] rounded-lg text-xs text-[#52525B]">
+                          Physical ticket picked up and job completed.
+                        </div>
+                        {confirmDeleteOrderId === selectedOrder.id ? (
+                          <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3.5 space-y-2.5">
+                            <p className="text-xs font-semibold text-[#991B1B]">
+                              Permanently delete completed order #{selectedOrder.orderCode}?
+                            </p>
+                            <p className="text-[11px] text-[#7F1D1D]">
+                              This will remove the completed order from your history. This cannot be undone.
+                            </p>
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                disabled={updatingId === selectedOrder.id}
+                                onClick={() => handleDelete(selectedOrder.id)}
+                                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#DC2626] rounded-md hover:bg-[#B91C1C] transition-colors whitespace-nowrap"
+                              >
+                                {updatingId === selectedOrder.id ? 'Deleting...' : 'Confirm Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteOrderId(null)}
+                                className="px-3 py-1.5 text-xs font-medium text-[#18181B] bg-white border border-[#D4D4D0] rounded-md hover:bg-[#EFEFED] transition-colors whitespace-nowrap"
+                              >
+                                Keep Order
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={updatingId === selectedOrder.id}
+                            onClick={() => setConfirmDeleteOrderId(selectedOrder.id)}
+                            className="w-full px-4 py-2.5 text-xs font-medium text-[#71717A] bg-white border border-[#D4D4D0] rounded-lg hover:bg-[#F8F8F6] transition-colors"
+                          >
+                            Delete Completed Order
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {selectedOrder.status === 'Cancelled' && (
+                      <div className="space-y-3">
+                        <div className="p-3 bg-[#FEF2F2] border border-[#FECACA] rounded-lg text-xs text-[#991B1B]">
+                          This order was cancelled before fabrication began.
+                        </div>
+                        {confirmDeleteOrderId === selectedOrder.id ? (
+                          <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-lg p-3.5 space-y-2.5">
+                            <p className="text-xs font-semibold text-[#991B1B]">
+                              Permanently delete cancelled order #{selectedOrder.orderCode}?
+                            </p>
+                            <p className="text-[11px] text-[#7F1D1D]">
+                              This will remove the cancelled order from your history. This cannot be undone.
+                            </p>
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                disabled={updatingId === selectedOrder.id}
+                                onClick={() => handleDelete(selectedOrder.id)}
+                                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-[#DC2626] rounded-md hover:bg-[#B91C1C] transition-colors whitespace-nowrap"
+                              >
+                                {updatingId === selectedOrder.id ? 'Deleting...' : 'Confirm Delete'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteOrderId(null)}
+                                className="px-3 py-1.5 text-xs font-medium text-[#18181B] bg-white border border-[#D4D4D0] rounded-md hover:bg-[#EFEFED] transition-colors whitespace-nowrap"
+                              >
+                                Keep Order
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={updatingId === selectedOrder.id}
+                            onClick={() => setConfirmDeleteOrderId(selectedOrder.id)}
+                            className="w-full px-4 py-2.5 text-xs font-medium text-[#71717A] bg-white border border-[#D4D4D0] rounded-lg hover:bg-[#F8F8F6] transition-colors"
+                          >
+                            Delete Cancelled Order
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -717,7 +982,7 @@ export function OrderTrackerView({
               {isSignedIn && isEmailVerified ? (
                 <MessageThreadPanel
                   title="Order Messages"
-                  subtitle="Private conversation between the client and Layer & Beam studio."
+                  subtitle="Private conversation between the client and Layer & Laser Studio."
                   messages={messages}
                   loading={messagesLoading}
                   viewerRole={isAdmin ? 'studio' : 'client'}

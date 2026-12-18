@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { FILAMENT_TYPE_GUIDES } from '../data/defaults';
 import {
+  FILAMENT_GROUPS,
+  MAX_ACTIVE_ORDERS_PER_USER,
   MAX_FILAMENTS_PER_ORDER,
   PLA_TYPES,
   type FabricationOrder,
@@ -28,6 +30,7 @@ import {
   validatePrintOrderInput,
 } from '../utils/fabricationLogic';
 import { OrderSubmitBar } from './OrderSubmitBar';
+import { RushHelpTip } from './RushHelpTip';
 
 interface ByoFilamentSlot {
   id: string;
@@ -42,7 +45,8 @@ interface PrintServiceViewProps {
   defaultCustomerEmail: string;
   isSignedIn: boolean;
   isEmailVerified: boolean;
-  activeOrder: FabricationOrder | null;
+  isAdmin: boolean;
+  activeOrders: FabricationOrder[];
   onSignIn: () => void;
   onSubmitOrder: (payload: {
     projectTitle: string;
@@ -64,25 +68,26 @@ interface PrintServiceViewProps {
     customerEmail: string;
   }) => Promise<string>;
   onNavigateToTracker: () => void;
+  onNavigateToSpecialRequests: () => void;
   onNavigateToHelp: (section?: 'makerworld' | 'filaments') => void;
 }
 
 const SAMPLE_MAKERWORLD_MODELS = [
   {
-    label: 'Gridfinity Desk Tray',
-    url: 'https://makerworld.com/en/models/419283-modular-gridfinity-desk-tray',
-    weightGrams: 145,
-    printHours: 4.2,
+    label: 'Impossible Pyramid Fidget',
+    url: 'https://makerworld.com/en/models/504525-impossible-pyramid-passthrough',
+    weightGrams: 55,
+    printHours: 1.8,
   },
   {
-    label: 'Under-Desk Headphone Hook',
-    url: 'https://makerworld.com/en/models/590112-under-desk-headphone-clamp',
-    weightGrams: 68,
-    printHours: 2.1,
+    label: 'Clicker Fidget Spinner',
+    url: 'https://makerworld.com/en/models/3288378-clicker-fidget-spinner',
+    weightGrams: 45,
+    printHours: 1.5,
   },
   {
-    label: 'Mechanical Keycap Tray',
-    url: 'https://makerworld.com/en/models/842310-parametric-keycap-display',
+    label: 'Keycap Display Stand',
+    url: 'https://makerworld.com/en/models/1543990-keycap-display-stand-10-keycaps',
     weightGrams: 210,
     printHours: 5.5,
   },
@@ -95,10 +100,12 @@ export function PrintServiceView({
   defaultCustomerEmail,
   isSignedIn,
   isEmailVerified,
-  activeOrder,
+  isAdmin,
+  activeOrders,
   onSignIn,
   onSubmitOrder,
   onNavigateToTracker,
+  onNavigateToSpecialRequests,
   onNavigateToHelp,
 }: PrintServiceViewProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -307,6 +314,21 @@ export function PrintServiceView({
   const atFilamentLimit = selectedMaterialIds.length >= MAX_FILAMENTS_PER_ORDER;
 
   const toggleMaterial = (id: string) => {
+    setCustomWeightsById({});
+    setErrors((prev) => ({ ...prev, material: '' }));
+
+    if (filamentSource === 'byo') {
+      setFilamentSource('studio');
+      setSelectedMaterialIds((prev) => {
+        if (prev.includes(id)) return prev;
+        if (prev.length >= MAX_FILAMENTS_PER_ORDER) {
+          return [...prev.slice(0, MAX_FILAMENTS_PER_ORDER - 1), id];
+        }
+        return [...prev, id];
+      });
+      return;
+    }
+
     const isRemoving = selectedMaterialIds.includes(id);
     if (!isRemoving && selectedMaterialIds.length >= MAX_FILAMENTS_PER_ORDER) {
       setErrors((prev) => ({
@@ -315,8 +337,6 @@ export function PrintServiceView({
       }));
       return;
     }
-    setCustomWeightsById({});
-    setErrors((prev) => ({ ...prev, material: '' }));
     setSelectedMaterialIds((prev) => {
       if (prev.includes(id)) {
         return prev.filter((itemId) => itemId !== id);
@@ -326,6 +346,11 @@ export function PrintServiceView({
       }
       return [...prev, id];
     });
+  };
+
+  const handleSelectByoCard = () => {
+    setFilamentSource('byo');
+    setErrors((prev) => ({ ...prev, material: '' }));
   };
 
   const handleAddByoFilament = () => {
@@ -416,13 +441,14 @@ export function PrintServiceView({
     e.preventDefault();
     setSubmitError('');
 
-    if (!isSignedIn || !isEmailVerified) {
+    if (!isSignedIn) {
       setSubmitError('Please sign in with Google before submitting your order.');
       return;
     }
-    if (activeOrder) {
+
+    if (!isAdmin && activeOrders.length >= MAX_ACTIVE_ORDERS_PER_USER) {
       setSubmitError(
-        `You already have an active order (${activeOrder.orderCode}). Only 1 active order is allowed at a time.`
+        `You already have ${MAX_ACTIVE_ORDERS_PER_USER} active orders in progress (3D Print & Laser combined). Wait until one is picked up or cancelled, or submit a Special Request.`
       );
       return;
     }
@@ -559,7 +585,7 @@ export function PrintServiceView({
           ) : (
             <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-gradient-to-br from-[#EFEFED] to-[#E2E2DF]">
               <FileBox className="w-10 h-10 text-[#52525B] mb-3" aria-hidden="true" />
-              <p className="text-sm font-medium text-[#18181B]">Layer &amp; Beam Fabrication Bench</p>
+              <p className="text-sm font-medium text-[#18181B]">Layer &amp; Laser Studio Bench</p>
               <p className="text-xs text-[#52525B] mt-1">CoreXY 3D Printers · CO2 &amp; Diode Laser Beds</p>
             </div>
           )}
@@ -590,7 +616,7 @@ export function PrintServiceView({
                     type="text"
                     value={makerWorldUrl}
                     onChange={(e) => handleMakerWorldChange(e.target.value)}
-                    placeholder="https://makerworld.com/en/models/419283-modular-tray"
+                    placeholder="https://makerworld.com/en/models/504525-impossible-pyramid-passthrough"
                     className="w-full pl-10 pr-4 py-2.5 text-sm bg-[#F8F8F6] border border-[#D4D4D0] rounded-lg focus:outline-none focus:border-[#C2410C] focus:bg-white transition-colors"
                   />
                 </div>
@@ -723,7 +749,7 @@ export function PrintServiceView({
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[420px] overflow-y-auto pr-1">
                   {FILAMENT_TYPE_GUIDES.map((guide) => (
                     <div
                       key={guide.type}
@@ -745,69 +771,180 @@ export function PrintServiceView({
               </div>
             )}
 
-            {/* Studio Filaments vs Bring Your Own Filament Toggle */}
+            {/* Filament Type Filter Pills */}
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="inline-flex items-center gap-1 p-1 bg-[#EFEFED] rounded-lg">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EFEFED] rounded-lg">
                 <button
                   type="button"
                   onClick={() => {
                     setFilamentSource('studio');
+                    setSelectedPlaFilter('All');
                     setErrors((prev) => ({ ...prev, material: '' }));
                   }}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    filamentSource === 'studio'
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    filamentSource === 'studio' && selectedPlaFilter === 'All'
                       ? 'bg-white text-[#18181B] shadow-sm'
                       : 'text-[#52525B] hover:text-[#18181B]'
                   }`}
                 >
-                  Studio Filaments
+                  All
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFilamentSource('byo');
-                    setErrors((prev) => ({ ...prev, material: '' }));
-                  }}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    filamentSource === 'byo'
-                      ? 'bg-white text-[#18181B] shadow-sm'
-                      : 'text-[#52525B] hover:text-[#18181B]'
-                  }`}
-                >
-                  Bring Your Own Filament
-                </button>
-              </div>
-
-              {filamentSource === 'studio' && (
-                <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EFEFED] rounded-lg">
+                {availablePlaTypes.map((type) => (
                   <button
+                    key={type}
                     type="button"
-                    onClick={() => setSelectedPlaFilter('All')}
+                    onClick={() => {
+                      setFilamentSource('studio');
+                      setSelectedPlaFilter(type);
+                      setErrors((prev) => ({ ...prev, material: '' }));
+                    }}
                     className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                      selectedPlaFilter === 'All'
+                      filamentSource === 'studio' && selectedPlaFilter === type
                         ? 'bg-white text-[#18181B] shadow-sm'
                         : 'text-[#52525B] hover:text-[#18181B]'
                     }`}
                   >
-                    All
+                    {type}
                   </button>
-                  {availablePlaTypes.map((type) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => setSelectedPlaFilter(type)}
-                      className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                        selectedPlaFilter === type
-                          ? 'bg-white text-[#18181B] shadow-sm'
-                          : 'text-[#52525B] hover:text-[#18181B]'
-                      }`}
-                    >
-                      {type}
-                    </button>
-                  ))}
-                </div>
-              )}
+                ))}
+              </div>
             </div>
+
+            {filamentSource === 'studio' &&
+              selectedPlaFilter !== 'All' &&
+              (() => {
+                const activeGuide = FILAMENT_TYPE_GUIDES.find(
+                  (g) => g.type === selectedPlaFilter
+                );
+                if (!activeGuide) return null;
+                return (
+                  <div className="bg-[#F8F8F6] border border-[#E2E2DF] rounded-lg px-4 py-3 text-xs space-y-1">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="font-semibold text-[#18181B]">
+                        {activeGuide.type} · {activeGuide.tagline}
+                      </span>
+                      <span className="font-mono tabular-nums text-[#71717A]">
+                        {activeGuide.nozzleTempC}°C nozzle · {activeGuide.strength} ·{' '}
+                        {activeGuide.heatResistance}
+                      </span>
+                    </div>
+                    <p className="text-[#52525B] leading-relaxed">
+                      {activeGuide.description}{' '}
+                      <span className="font-medium text-[#18181B]">Best for:</span>{' '}
+                      {activeGuide.bestFor}.
+                    </p>
+                  </div>
+                );
+              })()}
+
+            {/* Unified Filament Swatch Grid + Bring Your Own Filament Card */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {filteredMaterials.map((item) => {
+                const slotIdx = selectedMaterialIds.indexOf(item.id);
+                const isSelected = filamentSource === 'studio' && slotIdx !== -1;
+                const isDisabled = filamentSource === 'studio' && atFilamentLimit && !isSelected;
+                const gramRate = getPlaGramRate(item.plaType, pricing);
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={isDisabled}
+                    onClick={() => toggleMaterial(item.id)}
+                    aria-pressed={isSelected}
+                    title={
+                      isDisabled
+                        ? `Maximum ${MAX_FILAMENTS_PER_ORDER} colors selected — remove a slot below to swap`
+                        : undefined
+                    }
+                    className={`p-4 rounded-lg border text-left transition-all duration-150 flex items-start gap-3.5 ${
+                      isSelected
+                        ? 'border-[#C2410C] bg-[#FFF7ED]/50 ring-1 ring-[#C2410C]'
+                        : isDisabled
+                          ? 'border-[#E2E2DF] bg-[#F8F8F6] opacity-50 cursor-not-allowed'
+                          : 'border-[#E2E2DF] bg-[#F8F8F6] hover:border-[#A1A1AA]'
+                    }`}
+                  >
+                    <span
+                      className="w-7 h-7 rounded-md border border-black/15 shrink-0 mt-0.5 flex items-center justify-center"
+                      style={{ backgroundColor: item.colorHex }}
+                      aria-hidden="true"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="text-sm font-semibold text-[#18181B] truncate">
+                          {item.plaType} · {item.colorName}
+                        </span>
+                        <span className="text-xs font-mono tabular-nums text-[#18181B] shrink-0">
+                          ${gramRate.toFixed(3)}/g
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-1">
+                        <p className="text-xs text-[#52525B]">
+                          {item.spoolCount} {item.spoolCount === 1 ? 'roll' : 'rolls'} in stock ·{' '}
+                          {item.nozzleTempC}°C nozzle
+                        </p>
+                        {isSelected && (
+                          <span className="text-[11px] font-mono font-semibold text-[#C2410C] shrink-0">
+                            Slot {slotIdx + 1}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+
+              {/* Bring Your Own Filament Card next to swatches */}
+              <button
+                type="button"
+                onClick={handleSelectByoCard}
+                aria-pressed={filamentSource === 'byo'}
+                className={`p-4 rounded-lg border text-left transition-all duration-150 flex items-start gap-3.5 ${
+                  filamentSource === 'byo'
+                    ? 'border-[#C2410C] bg-[#FFF7ED]/60 ring-1 ring-[#C2410C]'
+                    : 'border-dashed border-[#A1A1AA] bg-[#F8F8F6] hover:border-[#C2410C]'
+                }`}
+              >
+                <span
+                  className="w-7 h-7 rounded-md border border-dashed border-[#C2410C] bg-[#FFF7ED] text-[#C2410C] shrink-0 mt-0.5 flex items-center justify-center"
+                  aria-hidden="true"
+                >
+                  <Plus className="w-4 h-4" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-sm font-semibold text-[#18181B] truncate">
+                      Bring Your Own Filament
+                    </span>
+                    <span className="text-xs font-mono tabular-nums text-[#18181B] shrink-0">
+                      $0.000/g
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 mt-1">
+                    <p className="text-xs text-[#52525B]">
+                      Your dry 1.75mm spool · Up to {MAX_FILAMENTS_PER_ORDER} colors
+                    </p>
+                    {filamentSource === 'byo' && (
+                      <span className="text-[11px] font-mono font-semibold text-[#C2410C] shrink-0">
+                        Active
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {filteredMaterials.length === 0 && filamentSource === 'studio' && (
+              <div className="py-6 text-center bg-[#F8F8F6] rounded-lg border border-[#E2E2DF]">
+                <p className="text-sm font-medium text-[#18181B]">
+                  No {selectedPlaFilter} spools currently in stock.
+                </p>
+                <p className="text-xs text-[#52525B] mt-1">
+                  Choose another filament type, restock rolls in Inventory, or select the Bring Your Own Filament card above.
+                </p>
+              </div>
+            )}
 
             {filamentSource === 'byo' ? (
               <div className="space-y-4">
@@ -817,7 +954,7 @@ export function PrintServiceView({
                   </p>
                   <p>
                     You only pay bed setup and machine print time. Bring or drop off your dry 1.75mm
-                    spool(s) labeled with your order code after submitting.
+                    spool(s) labeled with your order code at Walsh&apos;s Room 245 in the morning or at lunch.
                   </p>
                 </div>
 
@@ -900,10 +1037,14 @@ export function PrintServiceView({
                                 }
                                 className="w-full px-3 py-2 text-xs sm:text-sm bg-[#F8F8F6] border border-[#D4D4D0] rounded-lg focus:outline-none focus:border-[#C2410C] focus:bg-white"
                               >
-                                {PLA_TYPES.map((type) => (
-                                  <option key={type} value={type}>
-                                    {type}
-                                  </option>
+                                {FILAMENT_GROUPS.map((group) => (
+                                  <optgroup key={group.id} label={group.label}>
+                                    {group.types.map((type) => (
+                                      <option key={type} value={type}>
+                                        {type}
+                                      </option>
+                                    ))}
+                                  </optgroup>
                                 ))}
                               </select>
                             </div>
@@ -977,209 +1118,112 @@ export function PrintServiceView({
                 </div>
               </div>
             ) : (
-              <>
-                {selectedPlaFilter !== 'All' &&
-                  (() => {
-                    const activeGuide = FILAMENT_TYPE_GUIDES.find(
-                      (g) => g.type === selectedPlaFilter
-                    );
-                    if (!activeGuide) return null;
-                    return (
-                      <div className="bg-[#F8F8F6] border border-[#E2E2DF] rounded-lg px-4 py-3 text-xs space-y-1">
-                        <div className="flex flex-wrap items-baseline justify-between gap-2">
-                          <span className="font-semibold text-[#18181B]">
-                            {activeGuide.type} · {activeGuide.tagline}
-                          </span>
-                          <span className="font-mono tabular-nums text-[#71717A]">
-                            {activeGuide.nozzleTempC}°C nozzle · {activeGuide.strength} ·{' '}
-                            {activeGuide.heatResistance}
-                          </span>
-                        </div>
-                        <p className="text-[#52525B] leading-relaxed">
-                          {activeGuide.description}{' '}
-                          <span className="font-medium text-[#18181B]">Best for:</span>{' '}
-                          {activeGuide.bestFor}.
-                        </p>
-                      </div>
-                    );
-                  })()}
-                {filteredMaterials.length === 0 ? (
-                  <div className="py-8 text-center bg-[#F8F8F6] rounded-lg border border-[#E2E2DF]">
-                    <p className="text-sm font-medium text-[#18181B]">
-                      No {selectedPlaFilter} spools currently in stock.
-                    </p>
-                    <p className="text-xs text-[#52525B] mt-1">
-                      Choose another filament type, restock rolls in Inventory, or bring your own filament above.
-                    </p>
+              selectedMaterials.length > 0 && (
+                <div className="bg-[#F8F8F6] border border-[#E2E2DF] rounded-lg p-4 space-y-3">
+                  <div className="relative flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-semibold text-[#18181B]">
+                        Selected Filaments ({selectedMaterials.length} / {MAX_FILAMENTS_PER_ORDER})
+                      </span>
+                      <MakerWorldHelpTip
+                        id="filament-weight"
+                        isOpen={openHelpId === 'filament-weight'}
+                        onToggle={() =>
+                          setOpenHelpId((prev) =>
+                            prev === 'filament-weight' ? null : 'filament-weight'
+                          )
+                        }
+                        onClose={() => setOpenHelpId(null)}
+                        onOpenGuide={() => {
+                          setOpenHelpId(null);
+                          onNavigateToHelp();
+                        }}
+                        label="Where to find filament weight on MakerWorld"
+                        title="Find Per-Filament Weight on MakerWorld"
+                        steps={[
+                          'Open the model page on MakerWorld and click a Print Profile.',
+                          'Expand the Filament / Color list in the profile card to see the grams for each color.',
+                          'Or open the .3mf file in Bambu Studio and click Slice plate to view per-filament grams.',
+                        ]}
+                      />
+                    </div>
+                    <span className="text-xs text-[#52525B]">
+                      {atFilamentLimit
+                        ? `Maximum ${MAX_FILAMENTS_PER_ORDER} colors selected — remove a slot to swap`
+                        : selectedMaterials.length === 1
+                          ? `Click another spool above to add up to ${MAX_FILAMENTS_PER_ORDER} colors`
+                          : `Weight per filament (Total: ${effectiveTotalGrams}g)`}
+                    </span>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {filteredMaterials.map((item) => {
-                      const slotIdx = selectedMaterialIds.indexOf(item.id);
-                      const isSelected = slotIdx !== -1;
-                      const isDisabled = atFilamentLimit && !isSelected;
-                      const gramRate = getPlaGramRate(item.plaType, pricing);
 
+                  <div className="divide-y divide-[#E2E2DF]">
+                    {selectedMaterials.map((mat, index) => {
+                      const slotGrams = effectiveWeightsById[mat.id] || 0;
+                      const rate = getPlaGramRate(mat.plaType, pricing);
                       return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          disabled={isDisabled}
-                          onClick={() => toggleMaterial(item.id)}
-                          aria-pressed={isSelected}
-                          title={
-                            isDisabled
-                              ? `Maximum ${MAX_FILAMENTS_PER_ORDER} colors selected — remove a slot below to swap`
-                              : undefined
-                          }
-                          className={`p-4 rounded-lg border text-left transition-all duration-150 flex items-start gap-3.5 ${
-                            isSelected
-                              ? 'border-[#C2410C] bg-[#FFF7ED]/50 ring-1 ring-[#C2410C]'
-                              : isDisabled
-                                ? 'border-[#E2E2DF] bg-[#F8F8F6] opacity-50 cursor-not-allowed'
-                                : 'border-[#E2E2DF] bg-[#F8F8F6] hover:border-[#A1A1AA]'
-                          }`}
+                        <div
+                          key={mat.id}
+                          className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3"
                         >
-                          <span
-                            className="w-7 h-7 rounded-md border border-black/15 shrink-0 mt-0.5 flex items-center justify-center"
-                            style={{ backgroundColor: item.colorHex }}
-                            aria-hidden="true"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-baseline justify-between gap-2">
-                              <span className="text-sm font-semibold text-[#18181B] truncate">
-                                {item.plaType} · {item.colorName}
-                              </span>
-                              <span className="text-xs font-mono tabular-nums text-[#18181B] shrink-0">
-                                ${gramRate.toFixed(3)}/g
-                              </span>
-                            </div>
-                            <div className="flex items-center justify-between gap-2 mt-1">
-                              <p className="text-xs text-[#52525B]">
-                                {item.spoolCount} {item.spoolCount === 1 ? 'roll' : 'rolls'} in stock ·{' '}
-                                {item.nozzleTempC}°C nozzle
-                              </p>
-                              {isSelected && (
-                                <span className="text-[11px] font-mono font-semibold text-[#C2410C] shrink-0">
-                                  Slot {slotIdx + 1}
-                                </span>
-                              )}
-                            </div>
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="text-xs font-mono tabular-nums text-[#71717A] w-5">
+                              0{index + 1}
+                            </span>
+                            <span
+                              className="w-4 h-4 rounded border border-black/15 shrink-0"
+                              style={{ backgroundColor: mat.colorHex }}
+                              aria-hidden="true"
+                            />
+                            <span className="text-xs sm:text-sm font-medium text-[#18181B] truncate">
+                              {mat.plaType} · {mat.colorName}
+                            </span>
+                            <span className="text-xs font-mono tabular-nums text-[#52525B]">
+                              (${rate.toFixed(3)}/g)
+                            </span>
                           </div>
-                        </button>
+
+                          <div className="flex items-center gap-2">
+                            {selectedMaterials.length > 1 ? (
+                              <div className="flex items-center gap-1.5">
+                                <label
+                                  htmlFor={`filament-grams-${mat.id}`}
+                                  className="text-xs text-[#52525B]"
+                                >
+                                  Grams:
+                                </label>
+                                <input
+                                  id={`filament-grams-${mat.id}`}
+                                  type="number"
+                                  min={1}
+                                  max={10000}
+                                  value={slotGrams}
+                                  onChange={(e) =>
+                                    handleFilamentWeightChange(mat.id, Number(e.target.value))
+                                  }
+                                  className="w-20 px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-[#D4D4D0] rounded focus:outline-none focus:border-[#C2410C]"
+                                />
+                              </div>
+                            ) : (
+                              <span className="text-xs font-mono tabular-nums text-[#52525B]">
+                                {slotGrams}g
+                              </span>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => toggleMaterial(mat.id)}
+                              aria-label={`Remove ${mat.plaType} ${mat.colorName}`}
+                              className="p-1 text-[#71717A] hover:text-[#DC2626] transition-colors"
+                            >
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
-                )}
-
-                {/* Selected Filaments Summary & Per-Filament Gram Split */}
-                {selectedMaterials.length > 0 && (
-                  <div className="bg-[#F8F8F6] border border-[#E2E2DF] rounded-lg p-4 space-y-3">
-                    <div className="relative flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-semibold text-[#18181B]">
-                          Selected Filaments ({selectedMaterials.length} / {MAX_FILAMENTS_PER_ORDER})
-                        </span>
-                        <MakerWorldHelpTip
-                          id="filament-weight"
-                          isOpen={openHelpId === 'filament-weight'}
-                          onToggle={() =>
-                            setOpenHelpId((prev) =>
-                              prev === 'filament-weight' ? null : 'filament-weight'
-                            )
-                          }
-                          onClose={() => setOpenHelpId(null)}
-                          onOpenGuide={() => {
-                            setOpenHelpId(null);
-                            onNavigateToHelp();
-                          }}
-                          label="Where to find filament weight on MakerWorld"
-                          title="Find Per-Filament Weight on MakerWorld"
-                          steps={[
-                            'Open the model page on MakerWorld and click a Print Profile.',
-                            'Expand the Filament / Color list in the profile card to see the grams for each color.',
-                            'Or open the .3mf file in Bambu Studio and click Slice plate to view per-filament grams.',
-                          ]}
-                        />
-                      </div>
-                      <span className="text-xs text-[#52525B]">
-                        {atFilamentLimit
-                          ? `Maximum ${MAX_FILAMENTS_PER_ORDER} colors selected — remove a slot to swap`
-                          : selectedMaterials.length === 1
-                            ? `Click another spool above to add up to ${MAX_FILAMENTS_PER_ORDER} colors`
-                            : `Weight per filament (Total: ${effectiveTotalGrams}g)`}
-                      </span>
-                    </div>
-
-                    <div className="divide-y divide-[#E2E2DF]">
-                      {selectedMaterials.map((mat, index) => {
-                        const slotGrams = effectiveWeightsById[mat.id] || 0;
-                        const rate = getPlaGramRate(mat.plaType, pricing);
-                        return (
-                          <div
-                            key={mat.id}
-                            className="py-2 first:pt-0 last:pb-0 flex flex-wrap items-center justify-between gap-3"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="text-xs font-mono tabular-nums text-[#71717A] w-5">
-                                0{index + 1}
-                              </span>
-                              <span
-                                className="w-4 h-4 rounded border border-black/15 shrink-0"
-                                style={{ backgroundColor: mat.colorHex }}
-                                aria-hidden="true"
-                              />
-                              <span className="text-xs sm:text-sm font-medium text-[#18181B] truncate">
-                                {mat.plaType} · {mat.colorName}
-                              </span>
-                              <span className="text-xs font-mono tabular-nums text-[#52525B]">
-                                (${rate.toFixed(3)}/g)
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              {selectedMaterials.length > 1 ? (
-                                <div className="flex items-center gap-1.5">
-                                  <label
-                                    htmlFor={`filament-grams-${mat.id}`}
-                                    className="text-xs text-[#52525B]"
-                                  >
-                                    Grams:
-                                  </label>
-                                  <input
-                                    id={`filament-grams-${mat.id}`}
-                                    type="number"
-                                    min={1}
-                                    max={10000}
-                                    value={slotGrams}
-                                    onChange={(e) =>
-                                      handleFilamentWeightChange(mat.id, Number(e.target.value))
-                                    }
-                                    className="w-20 px-2 py-1 text-xs font-mono tabular-nums text-right bg-white border border-[#D4D4D0] rounded focus:outline-none focus:border-[#C2410C]"
-                                  />
-                                </div>
-                              ) : (
-                                <span className="text-xs font-mono tabular-nums text-[#52525B]">
-                                  {slotGrams}g
-                                </span>
-                              )}
-
-                              <button
-                                type="button"
-                                onClick={() => toggleMaterial(mat.id)}
-                                aria-label={`Remove ${mat.plaType} ${mat.colorName}`}
-                                className="p-1 text-[#71717A] hover:text-[#DC2626] transition-colors"
-                              >
-                                <X className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </>
+                </div>
+              )
             )}
 
             {errors.material && <p className="text-xs text-[#DC2626]">{errors.material}</p>}
@@ -1288,7 +1332,7 @@ export function PrintServiceView({
               </div>
             </div>
 
-            <div>
+            <div className="flex items-center gap-2">
               <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
                 <input
                   type="checkbox"
@@ -1300,6 +1344,7 @@ export function PrintServiceView({
                   24h Rush Queue (×{pricing.rushMultiplier.toFixed(2)})
                 </span>
               </label>
+              <RushHelpTip />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#EFEFED]">
@@ -1362,9 +1407,11 @@ export function PrintServiceView({
             submittingLabel="Submitting 3D Print Order..."
             isSignedIn={isSignedIn}
             isEmailVerified={isEmailVerified}
+            isAdmin={isAdmin}
             onSignIn={onSignIn}
-            activeOrder={activeOrder}
+            activeOrders={activeOrders}
             onNavigateToTracker={onNavigateToTracker}
+            onNavigateToSpecialRequests={onNavigateToSpecialRequests}
             submitError={submitError}
           />
         </form>

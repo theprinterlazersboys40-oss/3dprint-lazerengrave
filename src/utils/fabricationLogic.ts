@@ -1,8 +1,18 @@
 import {
+  DEFAULT_PRINT_PRICING,
+  FILAMENT_RATE_KEY_BY_TYPE,
+  FILAMENT_TYPE_GUIDES,
+} from '../data/defaults';
+import {
   BLUEPRINT_LIMITS,
+  MAX_ACTIVE_ORDERS_PER_USER,
   MAX_FILAMENTS_PER_ORDER,
   ORDER_STATUS_STEPS,
+  STAIN_ELIGIBLE_WOOD_CATEGORIES,
+  XTOOL_S1_MAX_HEIGHT_CM,
+  XTOOL_S1_MAX_WIDTH_CM,
   type FabricationOrder,
+  type LaserCategory,
   type LaserMaterialItem,
   type LaserOperationMode,
   type LaserPricingConfig,
@@ -16,6 +26,7 @@ import {
   type PrintQuoteBreakdown,
   type PrintQuoteInput,
   type SpecialRequestStatus,
+  type StainOption,
 } from '../types/fabrication';
 
 export interface MakerWorldParsed {
@@ -81,43 +92,20 @@ export function parseMakerWorldUrl(raw: string): MakerWorldParsed {
 }
 
 export function getPlaGramRate(plaType: PlaType, pricing: PrintPricingConfig): number {
-  switch (plaType) {
-    case 'PLA Basic':
-      return pricing.plaBasicPerGram;
-    case 'PETG Basic':
-      return pricing.petgBasicPerGram;
-    case 'ABS':
-      return pricing.absPerGram;
-    case 'PLA CF':
-      return pricing.plaCfPerGram;
-    case 'PLA Support':
-      return pricing.plaSupportPerGram;
-    case 'PLA Filament':
-      return pricing.plaFilamentPerGram;
-    case 'Matte PLA':
-      return pricing.mattePlaPerGram;
-    case 'Silk PLA':
-      return pricing.silkPlaPerGram;
-    case 'PLA+':
-      return pricing.plaPlusPerGram;
-    case 'Marble PLA':
-      return pricing.marblePlaPerGram;
-    default:
-      return pricing.plaBasicPerGram;
+  const key = FILAMENT_RATE_KEY_BY_TYPE[plaType];
+  if (key) {
+    const val = pricing[key];
+    if (typeof val === 'number' && Number.isFinite(val)) {
+      return val;
+    }
+    return DEFAULT_PRINT_PRICING[key];
   }
+  return pricing.plaBasicPerGram;
 }
 
 export function getRecommendedNozzleTemp(plaType: PlaType): number {
-  switch (plaType) {
-    case 'PETG Basic':
-      return 245;
-    case 'ABS':
-      return 260;
-    case 'PLA CF':
-      return 230;
-    default:
-      return 215;
-  }
+  const guide = FILAMENT_TYPE_GUIDES.find((g) => g.type === plaType);
+  return guide ? guide.nozzleTempC : 215;
 }
 
 const COLOR_HEX_MAP: Record<string, string> = {
@@ -125,18 +113,28 @@ const COLOR_HEX_MAP: Record<string, string> = {
   'white': '#F4F4F5',
   'yellow': '#FACC15',
   'blue': '#2563EB',
+  'navy': '#1E3A8A',
   'pink': '#F472B6',
   'black': '#18181B',
+  'matte black': '#18181B',
+  'charcoal': '#27272A',
   'glow in dark': '#BEF264',
   'purple': '#9333EA',
   'red': '#DC2626',
+  'burgundy': '#7F1D1D',
   'green': '#16A34A',
+  'forest green': '#14532D',
   'orange': '#EA580C',
   'gray': '#71717A',
   'grey': '#71717A',
   'silver': '#A1A1AA',
   'gold': '#CA8A04',
+  'rose gold': '#E0A99B',
   'bronze': '#A16207',
+  'saddle brown': '#8B4513',
+  'walnut': '#5C4033',
+  'birch': '#DFC9A6',
+  'tan': '#D2B48C',
   'brown': '#78350F',
   'teal': '#0D9488',
   'cyan': '#06B6D4',
@@ -244,6 +242,60 @@ export function calculatePrintQuote(
   };
 }
 
+export function getEffectiveLaserBedSize(
+  material?: LaserMaterialItem,
+  bringOwnItem?: boolean
+): { widthCm: number; heightCm: number } {
+  if (bringOwnItem || !material) {
+    return {
+      widthCm: XTOOL_S1_MAX_WIDTH_CM,
+      heightCm: XTOOL_S1_MAX_HEIGHT_CM,
+    };
+  }
+  return {
+    widthCm: Math.min(XTOOL_S1_MAX_WIDTH_CM, Math.max(1, material.sheetWidthCm)),
+    heightCm: Math.min(XTOOL_S1_MAX_HEIGHT_CM, Math.max(1, material.sheetHeightCm)),
+  };
+}
+
+const ENGRAVE_ONLY_LASER_CATEGORIES = new Set<LaserCategory>([
+  'Anodized Metal',
+  'Coated Metal',
+  'Stainless Steel',
+  'Brass & Copper',
+  'Bare Aluminum',
+  'Slate',
+  'Ceramic',
+  'Coated Glass',
+  'Silicone & Rubber',
+]);
+
+export function getDefaultLaserCategoryCapabilities(category: LaserCategory): {
+  supportsCut: boolean;
+  supportsEngrave: boolean;
+} {
+  if (ENGRAVE_ONLY_LASER_CATEGORIES.has(category)) {
+    return { supportsCut: false, supportsEngrave: true };
+  }
+  return { supportsCut: true, supportsEngrave: true };
+}
+
+export function isLaserBlankItem(material?: LaserMaterialItem): boolean {
+  return material?.itemKind === 'blank';
+}
+
+export function isLaserMaterialStainEligible(
+  material?: LaserMaterialItem,
+  bringOwnItem?: boolean,
+  bringOwnIsWood?: boolean,
+  mode?: LaserOperationMode
+): boolean {
+  if (mode === 'Stain Only') return true;
+  if (bringOwnItem) return Boolean(bringOwnIsWood);
+  if (!material) return false;
+  return STAIN_ELIGIBLE_WOOD_CATEGORIES.includes(material.category);
+}
+
 export function calculateLaserQuote(
   input: LaserQuoteInput,
   pricing: LaserPricingConfig,
@@ -253,6 +305,67 @@ export function calculateLaserQuote(
   const width = Math.max(1, input.widthCm || 1);
   const height = Math.max(1, input.heightCm || 1);
   const areaSqCm = width * height;
+  const xtoolArea = XTOOL_S1_MAX_WIDTH_CM * XTOOL_S1_MAX_HEIGHT_CM;
+  const byoSharePct = Math.min(100, Math.max(1, Math.round((areaSqCm / xtoolArea) * 100)));
+
+  const stainUnitFee = input.stainSelected || input.mode === 'Stain Only'
+    ? roundCurrency(Math.max(0, pricing.stainPricePerItem ?? 3))
+    : 0;
+
+  // Stain Only Drop-Off: flat per-item stain fee only (plus rush if checked)
+  if (input.mode === 'Stain Only') {
+    let preTotal = roundCurrency(stainUnitFee * qty);
+    let rushFeeTotal = 0;
+    if (input.rushOrder && pricing.rushMultiplier > 1) {
+      const rushed = preTotal * pricing.rushMultiplier;
+      rushFeeTotal = roundCurrency(rushed - preTotal);
+      preTotal = rushed;
+    }
+    const totalPrice = roundCurrency(preTotal);
+    const unitPrice = roundCurrency(totalPrice / qty);
+    return {
+      setupFee: 0,
+      engraveCostPerUnit: 0,
+      cutCostPerUnit: 0,
+      materialCostPerUnit: 0,
+      stainCostPerUnit: stainUnitFee,
+      rushFeeTotal,
+      discountPct: 0,
+      discountAmount: 0,
+      unitPrice,
+      totalPrice,
+      sheetSharePct: byoSharePct,
+    };
+  }
+
+  if (input.bringOwnItem) {
+    const byoFlatRate = roundCurrency(Math.max(0, pricing.byoItemPrice ?? 5));
+    const baseTotal = roundCurrency((byoFlatRate + stainUnitFee) * qty);
+    let preTotal = baseTotal;
+    let rushFeeTotal = 0;
+    if (input.rushOrder && pricing.rushMultiplier > 1) {
+      const rushed = preTotal * pricing.rushMultiplier;
+      rushFeeTotal = roundCurrency(rushed - preTotal);
+      preTotal = rushed;
+    }
+    const totalPrice = roundCurrency(preTotal);
+    const unitPrice = roundCurrency(totalPrice / qty);
+
+    return {
+      setupFee: 0,
+      engraveCostPerUnit: 0,
+      cutCostPerUnit: 0,
+      materialCostPerUnit: byoFlatRate,
+      stainCostPerUnit: stainUnitFee,
+      rushFeeTotal,
+      discountPct: 0,
+      discountAmount: 0,
+      unitPrice,
+      totalPrice,
+      sheetSharePct: byoSharePct,
+    };
+  }
+
   const passes = Math.max(1, Math.floor(input.passes || 1));
   const passFactor = 1 + (passes - 1) * pricing.passMultiplier;
   const dpiMultiplier = input.dpi === '600 DPI Photo' ? pricing.highDetailDpiMultiplier : 1.0;
@@ -270,16 +383,19 @@ export function calculateLaserQuote(
     ? roundCurrency(cutLength * pricing.cutRatePerLinearCm * passFactor)
     : 0;
 
-  const sheetArea = material ? Math.max(1, material.sheetWidthCm * material.sheetHeightCm) : 1800;
-  const rawShare = Math.min(1, Math.max(0.08, (areaSqCm * 1.15) / sheetArea));
+  const isBlank = isLaserBlankItem(material);
+  const effectiveBed = getEffectiveLaserBedSize(material, false);
+  const sheetArea = Math.max(1, effectiveBed.widthCm * effectiveBed.heightCm);
+  const rawShare = isBlank ? 1 : Math.min(1, Math.max(0.08, (areaSqCm * 1.15) / sheetArea));
   const sheetSharePct = Math.round(rawShare * 100);
   const sheetBasePrice = material ? material.pricePerSheet : 15;
-  const materialCostPerUnit = roundCurrency(
-    sheetBasePrice * rawShare * (1 + pricing.materialMarkupPct / 100)
-  );
+  const materialCostPerUnit = isBlank
+    ? roundCurrency(Math.max(0, sheetBasePrice))
+    : roundCurrency(sheetBasePrice * rawShare * (1 + pricing.materialMarkupPct / 100));
 
   const setupFee = roundCurrency(pricing.setupFee);
-  let preDiscountTotal = setupFee + (engraveCostPerUnit + cutCostPerUnit + materialCostPerUnit) * qty;
+  let preDiscountTotal =
+    setupFee + (engraveCostPerUnit + cutCostPerUnit + materialCostPerUnit + stainUnitFee) * qty;
 
   let rushFeeTotal = 0;
   if (input.rushOrder && pricing.rushMultiplier > 1) {
@@ -299,12 +415,14 @@ export function calculateLaserQuote(
     engraveCostPerUnit,
     cutCostPerUnit,
     materialCostPerUnit,
+    stainCostPerUnit: stainUnitFee,
     rushFeeTotal,
     discountPct,
     discountAmount,
     unitPrice,
     totalPrice,
     sheetSharePct,
+    isBlankItem: isBlank,
   };
 }
 
@@ -340,7 +458,7 @@ export function validatePrintOrderInput(params: {
   if (!hasMakerWorld && !hasFile) {
     errors.designSource = 'Paste a MakerWorld URL/ID or upload a .3mf / .stl / .obj design file.';
   } else if (hasMakerWorld && !parseMakerWorldUrl(params.makerWorldUrl).isValid) {
-    errors.makerWorldUrl = 'Enter a valid MakerWorld link (e.g. https://makerworld.com/en/models/419283).';
+    errors.makerWorldUrl = 'Enter a valid MakerWorld link (e.g. https://makerworld.com/en/models/1006433-rugged-tray-toppers-gridfinity-trays).';
   }
 
   if (params.bringOwnFilament) {
@@ -393,6 +511,11 @@ export function validateLaserOrderInput(params: {
   fileName: string;
   designUrl?: string;
   material: LaserMaterialItem | undefined;
+  bringOwnItem?: boolean;
+  bringOwnIsWood?: boolean;
+  byoItemDescription?: string;
+  stainSelected?: boolean;
+  stainOption?: StainOption | undefined;
   mode: LaserOperationMode;
   widthCm: number;
   heightCm: number;
@@ -401,19 +524,36 @@ export function validateLaserOrderInput(params: {
   customerEmail: string;
 }): ValidationResult {
   const errors: Record<string, string> = {};
+  const isStainOnly = params.mode === 'Stain Only';
 
   if (!params.projectTitle.trim()) {
-    errors.projectTitle = 'Enter a project title for your laser job.';
+    errors.projectTitle = isStainOnly
+      ? 'Enter a project title for the wood item you are dropping off.'
+      : 'Enter a project title for your laser job.';
   } else if (params.projectTitle.trim().length > BLUEPRINT_LIMITS.maxProjectTitle) {
     errors.projectTitle = `Project title must be under ${BLUEPRINT_LIMITS.maxProjectTitle} characters.`;
   }
 
-  if (!params.fileName.trim()) {
+  if (!isStainOnly && !params.fileName.trim()) {
     errors.designSource = 'Upload an SVG, DXF, PNG, or PDF artwork file.';
   }
 
-  if (!params.material || !params.material.inStock) {
-    errors.material = 'Select an in-stock laser material.';
+  if (params.bringOwnItem || isStainOnly) {
+    const desc = (params.byoItemDescription || '').trim();
+    if (!desc) {
+      errors.material = isStainOnly
+        ? 'Describe the wood item you are dropping off for staining (e.g. pine jewelry box, oak plaque).'
+        : 'Describe the item you are bringing (e.g. wooden cutting board, tumbler, leather patch).';
+    } else if (desc.length > 80) {
+      errors.material = 'Item description must be under 80 characters.';
+    }
+    if (params.widthCm > XTOOL_S1_MAX_WIDTH_CM || params.heightCm > XTOOL_S1_MAX_HEIGHT_CM) {
+      errors.dimensions = isStainOnly
+        ? `Item footprint exceeds the studio shelf/bed guide (${XTOOL_S1_MAX_WIDTH_CM} × ${XTOOL_S1_MAX_HEIGHT_CM} cm).`
+        : `Artwork exceeds the xTool S1 working area (${XTOOL_S1_MAX_WIDTH_CM} × ${XTOOL_S1_MAX_HEIGHT_CM} cm).`;
+    }
+  } else if (!params.material || !params.material.inStock) {
+    errors.material = 'Select an in-stock laser material or choose Bring Your Own Item.';
   } else {
     if ((params.mode === 'Cut Only' || params.mode === 'Engrave + Cut') && !params.material.supportsCut) {
       errors.mode = `${params.material.name} supports engraving only (choose Engrave Only).`;
@@ -421,8 +561,24 @@ export function validateLaserOrderInput(params: {
     if ((params.mode === 'Engrave Only' || params.mode === 'Engrave + Cut') && !params.material.supportsEngrave) {
       errors.mode = `${params.material.name} does not support engraving.`;
     }
-    if (params.widthCm > params.material.sheetWidthCm || params.heightCm > params.material.sheetHeightCm) {
-      errors.dimensions = `Artwork exceeds ${params.material.name} sheet bed (${params.material.sheetWidthCm} × ${params.material.sheetHeightCm} cm).`;
+    const bed = getEffectiveLaserBedSize(params.material, false);
+    if (params.widthCm > bed.widthCm || params.heightCm > bed.heightCm) {
+      errors.dimensions = `Artwork exceeds ${params.material.name} xTool S1 bed (${bed.widthCm} × ${bed.heightCm} cm).`;
+    }
+  }
+
+  if (isStainOnly || params.stainSelected) {
+    const eligible = isLaserMaterialStainEligible(
+      params.material,
+      params.bringOwnItem,
+      params.bringOwnIsWood,
+      params.mode
+    );
+    if (!eligible) {
+      errors.stain =
+        'Wood staining is only available on wood sheets (Hardwood, Plywood, MDF, Softwood, Bamboo) or BYO Wood items.';
+    } else if (!params.stainOption || !params.stainOption.inStock) {
+      errors.stain = 'Select an in-stock wood stain finish swatch.';
     }
   }
 
@@ -470,14 +626,18 @@ export function getNextOrderStatus(current: OrderStatus): OrderStatus | null {
   return ORDER_STATUS_STEPS[idx + 1];
 }
 
-export function generateOrderCode(existingCodes: string[]): string {
+export function generateOrderCode(
+  existingCodes: string[],
+  serviceType: '3d-print' | 'laser' = '3d-print'
+): string {
+  const prefix = serviceType === 'laser' ? 'LB-LZ' : 'LB-3D';
   const used = new Set(existingCodes);
   for (let attempt = 0; attempt < 50; attempt++) {
     const num = Math.floor(1050 + Math.random() * 8900);
-    const code = `LB-${num}`;
+    const code = `${prefix}-${num}`;
     if (!used.has(code)) return code;
   }
-  return `LB-${Date.now().toString().slice(-6)}`;
+  return `${prefix}-${Date.now().toString().slice(-6)}`;
 }
 
 export function isOrderActive(status: OrderStatus): boolean {
@@ -490,6 +650,24 @@ export function findActiveUserOrder(
 ): FabricationOrder | null {
   if (!userId) return null;
   return orders.find((o) => o.ownerId === userId && isOrderActive(o.status)) ?? null;
+}
+
+export function getActiveUserOrders(
+  orders: FabricationOrder[],
+  userId?: string | null
+): FabricationOrder[] {
+  if (!userId) return [];
+  return orders.filter((o) => o.ownerId === userId && isOrderActive(o.status));
+}
+
+export function canUserCreateRegularOrder(
+  orders: FabricationOrder[],
+  userId?: string | null,
+  isAdmin?: boolean
+): boolean {
+  if (isAdmin) return true;
+  if (!userId) return false;
+  return getActiveUserOrders(orders, userId).length < MAX_ACTIVE_ORDERS_PER_USER;
 }
 
 export function isLowStockPrint(item: PrintMaterialItem): boolean {
@@ -584,4 +762,70 @@ export function validateMessageBody(body: string): string | null {
     return `Message must be under ${BLUEPRINT_LIMITS.maxMessageBody} characters.`;
   }
   return null;
+}
+
+function escapeCsvCell(raw: string | number | boolean | undefined | null): string {
+  if (raw === undefined || raw === null) return '';
+  let str = String(raw);
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+export function buildOrdersCsv(orders: FabricationOrder[]): string {
+  const headers = [
+    'Order Code',
+    'Created At',
+    'Updated At',
+    'Status',
+    'Service',
+    'Customer Name',
+    'Customer Email',
+    'Project Title',
+    'Material',
+    'Mode / Filament Type',
+    'Wood Stain',
+    'Specs',
+    'Quantity',
+    '24h Rush',
+    'Payment Method',
+    'Unit Price ($)',
+    'Total Price ($)',
+    'MakerWorld URL',
+    'File Name',
+    'Notes',
+  ];
+
+  const rows = orders.map((order) =>
+    [
+      order.orderCode,
+      order.createdAt,
+      order.updatedAt,
+      order.status,
+      order.serviceType === '3d-print' ? '3D Print' : 'Laser',
+      order.customerName,
+      order.customerEmail,
+      order.projectTitle,
+      order.materialLabel,
+      order.laserMode || order.plaType || '',
+      order.stainLabel || '',
+      order.specsSummary,
+      order.quantity,
+      order.rushOrder ? 'Yes' : 'No',
+      order.paymentMethod || 'Cash',
+      order.unitPrice.toFixed(2),
+      order.totalPrice.toFixed(2),
+      order.makerWorldUrl || '',
+      order.fileName || '',
+      order.notes || '',
+    ]
+      .map(escapeCsvCell)
+      .join(',')
+  );
+
+  return [headers.map(escapeCsvCell).join(','), ...rows].join('\r\n');
 }

@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
-import { ArrowRight, ImageOff } from 'lucide-react';
-import { FILAMENT_TYPE_GUIDES } from '../data/defaults';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, ChevronDown, HelpCircle, ImageOff } from 'lucide-react';
+import { BEGINNER_FAQ_ITEMS, FILAMENT_TYPE_GUIDES } from '../data/defaults';
+import type { BeginnerFaqCategory, FilamentFamilyId } from '../types/fabrication';
 
 interface HelpGuideViewProps {
   onNavigateToPrint: () => void;
-  focusSection?: 'top' | 'filaments';
+  focusSection?: 'top' | 'filaments' | 'vector';
 }
 
 const CORE_STUDIO_TYPES = new Set([
@@ -14,6 +15,35 @@ const CORE_STUDIO_TYPES = new Set([
   'PLA CF',
   'PLA Support',
 ]);
+
+type GuideScope = 'all' | 'core' | FilamentFamilyId;
+type FaqScope = 'all' | BeginnerFaqCategory;
+
+const FAQ_TABS: { id: FaqScope; label: string }[] = [
+  { id: 'all', label: 'All Topics' },
+  { id: 'basics', label: 'Getting Started' },
+  { id: 'makerworld', label: 'MakerWorld & Files' },
+  { id: 'materials', label: 'Materials & BYO' },
+  { id: 'orders', label: 'Orders & Pickup' },
+];
+
+const FAQ_CATEGORY_LABELS: Record<BeginnerFaqCategory, string> = {
+  basics: 'Getting Started',
+  makerworld: 'MakerWorld & Files',
+  materials: 'Materials & BYO',
+  orders: 'Orders & Pickup',
+};
+
+const FILAMENT_SCOPE_TABS: { id: GuideScope; label: string }[] = [
+  { id: 'all', label: `All (${FILAMENT_TYPE_GUIDES.length})` },
+  { id: 'core', label: 'Core Stock (5)' },
+  { id: 'pla', label: 'PLA' },
+  { id: 'petg', label: 'PETG' },
+  { id: 'abs-asa', label: 'ABS & ASA' },
+  { id: 'tpu', label: 'TPU' },
+  { id: 'engineering', label: 'Engineering' },
+  { id: 'support', label: 'Support' },
+];
 
 const TIME_CONVERSION_EXAMPLES = [
   { label: '15m', decimal: '0.25' },
@@ -34,13 +64,21 @@ export function HelpGuideView({ onNavigateToPrint, focusSection = 'top' }: HelpG
   const [minutesInput, setMinutesInput] = useState<number>(30);
   const [modelImgFailed, setModelImgFailed] = useState<boolean>(false);
   const [detailImgFailed, setDetailImgFailed] = useState<boolean>(false);
-  const [guideScope, setGuideScope] = useState<'all' | 'core'>('all');
+  const [guideScope, setGuideScope] = useState<GuideScope>('all');
+  const [faqScope, setFaqScope] = useState<FaqScope>('all');
+  const [openFaqIds, setOpenFaqIds] = useState<string[]>([
+    BEGINNER_FAQ_ITEMS[0]?.id || 'faq-3d-vs-laser',
+  ]);
 
   useEffect(() => {
-    if (focusSection !== 'filaments') return;
-    const el = document.getElementById('filament-types-guide');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (focusSection === 'filaments') {
+      document
+        .getElementById('filament-types-guide')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else if (focusSection === 'vector') {
+      document
+        .getElementById('vector-files-guide')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   }, [focusSection]);
 
@@ -48,10 +86,27 @@ export function HelpGuideView({ onNavigateToPrint, focusSection = 'top' }: HelpG
     document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const visibleFilamentGuides =
-    guideScope === 'core'
-      ? FILAMENT_TYPE_GUIDES.filter((g) => CORE_STUDIO_TYPES.has(g.type))
-      : FILAMENT_TYPE_GUIDES;
+  const toggleFaqItem = (id: string) => {
+    setOpenFaqIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const visibleFaqItems = useMemo(
+    () =>
+      faqScope === 'all'
+        ? BEGINNER_FAQ_ITEMS
+        : BEGINNER_FAQ_ITEMS.filter((item) => item.category === faqScope),
+    [faqScope]
+  );
+
+  const visibleFilamentGuides = useMemo(() => {
+    if (guideScope === 'all') return FILAMENT_TYPE_GUIDES;
+    if (guideScope === 'core') {
+      return FILAMENT_TYPE_GUIDES.filter((g) => CORE_STUDIO_TYPES.has(g.type));
+    }
+    return FILAMENT_TYPE_GUIDES.filter((g) => g.family === guideScope);
+  }, [guideScope]);
 
   const safeHours = Number.isFinite(hoursInput) ? Math.max(0, Math.floor(hoursInput)) : 0;
   const safeMinutes = Number.isFinite(minutesInput)
@@ -77,6 +132,13 @@ export function HelpGuideView({ onNavigateToPrint, focusSection = 'top' }: HelpG
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
+              onClick={() => scrollToSection('beginner-faq')}
+              className="px-3.5 py-1.5 text-xs font-medium text-[#18181B] bg-[#F8F8F6] border border-[#D4D4D0] rounded-lg hover:border-[#C2410C] hover:text-[#C2410C] transition-colors whitespace-nowrap"
+            >
+              Beginner FAQ
+            </button>
+            <button
+              type="button"
               onClick={() => scrollToSection('makerworld-step-1')}
               className="px-3.5 py-1.5 text-xs font-medium text-[#18181B] bg-[#F8F8F6] border border-[#D4D4D0] rounded-lg hover:border-[#C2410C] hover:text-[#C2410C] transition-colors whitespace-nowrap"
             >
@@ -84,10 +146,17 @@ export function HelpGuideView({ onNavigateToPrint, focusSection = 'top' }: HelpG
             </button>
             <button
               type="button"
+              onClick={() => scrollToSection('vector-files-guide')}
+              className="px-3.5 py-1.5 text-xs font-medium text-[#18181B] bg-[#F8F8F6] border border-[#D4D4D0] rounded-lg hover:border-[#C2410C] hover:text-[#C2410C] transition-colors whitespace-nowrap"
+            >
+              Vector vs. Image Files
+            </button>
+            <button
+              type="button"
               onClick={() => scrollToSection('filament-types-guide')}
               className="px-3.5 py-1.5 text-xs font-medium text-[#C2410C] bg-[#FFF7ED] border border-[#FDBA74] rounded-lg hover:bg-[#FFEDD5] transition-colors whitespace-nowrap"
             >
-              Filament Types Guide
+              Filament Types Guide ({FILAMENT_TYPE_GUIDES.length})
             </button>
           </div>
         </div>
@@ -100,6 +169,102 @@ export function HelpGuideView({ onNavigateToPrint, focusSection = 'top' }: HelpG
           <span>Back to 3D Printing</span>
           <ArrowRight className="w-4 h-4" aria-hidden="true" />
         </button>
+      </section>
+
+      {/* Beginner FAQ Section */}
+      <section
+        id="beginner-faq"
+        aria-labelledby="beginner-faq-heading"
+        className="scroll-mt-24 bg-white border border-[#E2E2DF] rounded-xl p-6 sm:p-8 space-y-6"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#EFEFED] pb-5">
+          <div className="space-y-1.5 max-w-2xl">
+            <p className="text-xs font-medium tracking-wide text-[#C2410C] inline-flex items-center gap-1.5">
+              <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Beginner FAQ · New to 3D Printing &amp; Laser?</span>
+            </p>
+            <h2
+              id="beginner-faq-heading"
+              className="text-xl sm:text-2xl font-semibold text-[#18181B]"
+            >
+              Common questions answered in plain English
+            </h2>
+            <p className="text-sm text-[#52525B]">
+              Start here if this is your first time ordering a MakerWorld 3D print or xTool S1 laser
+              project.
+            </p>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Filter beginner questions by topic"
+            className="flex flex-wrap items-center gap-1 p-1 bg-[#EFEFED] rounded-lg"
+          >
+            {FAQ_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={faqScope === tab.id}
+                onClick={() => setFaqScope(tab.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  faqScope === tab.id
+                    ? 'bg-white text-[#18181B] shadow-sm'
+                    : 'text-[#52525B] hover:text-[#18181B]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2.5">
+          {visibleFaqItems.map((item) => {
+            const isOpen = openFaqIds.includes(item.id);
+            return (
+              <div
+                key={item.id}
+                className={`border rounded-lg transition-colors ${
+                  isOpen
+                    ? 'bg-[#FFF7ED]/40 border-[#FDBA74]'
+                    : 'bg-[#F8F8F6] border-[#E2E2DF] hover:border-[#D4D4D0]'
+                }`}
+              >
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  aria-controls={`faq-panel-${item.id}`}
+                  onClick={() => toggleFaqItem(item.id)}
+                  className="w-full px-4 sm:px-5 py-3.5 text-left flex items-center justify-between gap-4"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="block text-[11px] font-medium text-[#C2410C]">
+                      {FAQ_CATEGORY_LABELS[item.category]}
+                    </span>
+                    <span className="block text-sm font-semibold text-[#18181B]">
+                      {item.question}
+                    </span>
+                  </div>
+                  <ChevronDown
+                    className={`w-4 h-4 text-[#52525B] shrink-0 transition-transform duration-150 ${
+                      isOpen ? 'rotate-180 text-[#C2410C]' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {isOpen && (
+                  <div
+                    id={`faq-panel-${item.id}`}
+                    className="px-4 sm:px-5 pb-4 pt-0 text-sm text-[#52525B] leading-relaxed border-t border-[#EFEFED]/80"
+                  >
+                    <p className="pt-3">{item.answer}</p>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       </section>
 
       {/* Step 01: MakerWorld Model Link & Print Files Profile */}
@@ -682,6 +847,103 @@ export function HelpGuideView({ onNavigateToPrint, focusSection = 'top' }: HelpG
         </div>
       </section>
 
+      {/* Laser File Reference: Vector vs. Image (Raster) */}
+      <section
+        id="vector-files-guide"
+        aria-labelledby="vector-files-guide-heading"
+        className="scroll-mt-24 bg-white border border-[#E2E2DF] rounded-xl p-6 sm:p-8 space-y-6"
+      >
+        <div className="space-y-1.5 border-b border-[#EFEFED] pb-5 max-w-2xl">
+          <p className="text-xs font-medium tracking-wide text-[#C2410C]">
+            xTool S1 File Guide · Laser Cutting &amp; Keychains
+          </p>
+          <h2
+            id="vector-files-guide-heading"
+            className="text-xl sm:text-2xl font-semibold text-[#18181B]"
+          >
+            Vector vs. Image Files: Which one should you upload?
+          </h2>
+          <p className="text-sm text-[#52525B]">
+            Understanding the difference between a vector path and a pixel image helps our xTool S1
+            cut clean outlines and engrave crisp logos, text, or photos onto sheets and keychains.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <article className="bg-[#F8F8F6] border border-[#E2E2DF] rounded-lg p-5 space-y-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-base font-semibold text-[#18181B]">
+                Vector Files
+              </h3>
+              <span className="text-xs font-mono text-[#C2410C] font-semibold">
+                .svg · .dxf · .ai
+              </span>
+            </div>
+            <p className="text-sm text-[#52525B] leading-relaxed">
+              Vector files store shapes as exact mathematical lines and curves instead of tiny
+              squares (pixels). You can scale a vector to fit a tiny 4 cm metal keychain or a full
+              49 cm wood sign without any blur or jagged edges.
+            </p>
+            <div className="pt-3 border-t border-[#E2E2DF] space-y-1.5 text-xs">
+              <div className="flex justify-between gap-3">
+                <span className="text-[#71717A] shrink-0">Required for</span>
+                <span className="text-[#18181B] font-medium text-right">
+                  Cut Only &amp; Engrave + Cut outlines
+                </span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="text-[#71717A] shrink-0">Best artwork</span>
+                <span className="text-[#18181B] text-right">
+                  Logos, club crests, monograms, boxes, custom shapes
+                </span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="text-[#71717A] shrink-0">Free editors</span>
+                <span className="text-[#18181B] text-right">
+                  Inkscape, Figma, Canva SVG export, Adobe Illustrator
+                </span>
+              </div>
+            </div>
+          </article>
+
+          <article className="bg-[#F8F8F6] border border-[#E2E2DF] rounded-lg p-5 space-y-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-base font-semibold text-[#18181B]">
+                Image / Raster Files
+              </h3>
+              <span className="text-xs font-mono text-[#52525B] font-semibold">
+                .png · photo .pdf
+              </span>
+            </div>
+            <p className="text-sm text-[#52525B] leading-relaxed">
+              Raster images are made of a grid of pixels. Our laser scans across them line by line
+              like a printer to burn shading, gradients, or detailed illustrations into wood,
+              leather, slate, or anodized metal keychains.
+            </p>
+            <div className="pt-3 border-t border-[#E2E2DF] space-y-1.5 text-xs">
+              <div className="flex justify-between gap-3">
+                <span className="text-[#71717A] shrink-0">Used for</span>
+                <span className="text-[#18181B] font-medium text-right">
+                  Engrave Only (no cut path needed)
+                </span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="text-[#71717A] shrink-0">Best artwork</span>
+                <span className="text-[#18181B] text-right">
+                  Photos, shaded sketches, keychain badges, pet portraits
+                </span>
+              </div>
+              <div className="flex justify-between gap-3">
+                <span className="text-[#71717A] shrink-0">Quality tip</span>
+                <span className="text-[#18181B] text-right">
+                  High contrast black-on-white or transparent PNG (300+ DPI)
+                </span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
       {/* Material Reference: Filament Types Guide */}
       <section
         id="filament-types-guide"
@@ -705,29 +967,21 @@ export function HelpGuideView({ onNavigateToPrint, focusSection = 'top' }: HelpG
             </p>
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-[#EFEFED] rounded-lg shrink-0">
-            <button
-              type="button"
-              onClick={() => setGuideScope('all')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                guideScope === 'all'
-                  ? 'bg-white text-[#18181B] shadow-sm'
-                  : 'text-[#52525B] hover:text-[#18181B]'
-              }`}
-            >
-              All Filaments ({FILAMENT_TYPE_GUIDES.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setGuideScope('core')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                guideScope === 'core'
-                  ? 'bg-white text-[#18181B] shadow-sm'
-                  : 'text-[#52525B] hover:text-[#18181B]'
-              }`}
-            >
-              Core Studio Sheet (5)
-            </button>
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#EFEFED] rounded-lg">
+            {FILAMENT_SCOPE_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setGuideScope(tab.id)}
+                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  guideScope === tab.id
+                    ? 'bg-white text-[#18181B] shadow-sm'
+                    : 'text-[#52525B] hover:text-[#18181B]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
 

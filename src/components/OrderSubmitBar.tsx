@@ -1,7 +1,8 @@
-import { AlertCircle, LogIn } from 'lucide-react';
+import { AlertCircle, Lock, LogIn } from 'lucide-react';
 import {
+  MAX_ACTIVE_ORDERS_PER_USER,
   PAYMENT_METHODS,
-  PICKUP_ROOM_LABEL,
+  PICKUP_LOCATION_AND_HOURS,
   type FabricationOrder,
   type PaymentMethod,
 } from '../types/fabrication';
@@ -16,9 +17,11 @@ interface OrderSubmitBarProps {
   submittingLabel: string;
   isSignedIn: boolean;
   isEmailVerified: boolean;
+  isAdmin: boolean;
   onSignIn: () => void;
-  activeOrder: FabricationOrder | null;
+  activeOrders: FabricationOrder[];
   onNavigateToTracker: () => void;
+  onNavigateToSpecialRequests: () => void;
   submitError?: string;
 }
 
@@ -31,13 +34,16 @@ export function OrderSubmitBar({
   submittingLabel,
   isSignedIn,
   isEmailVerified,
+  isAdmin,
   onSignIn,
-  activeOrder,
+  activeOrders,
   onNavigateToTracker,
+  onNavigateToSpecialRequests,
   submitError,
 }: OrderSubmitBarProps) {
   const canSubmitAsVerifiedUser = isSignedIn && isEmailVerified;
-  const blockedByActiveOrder = canSubmitAsVerifiedUser && activeOrder !== null;
+  const activeCount = activeOrders.length;
+  const atActiveOrderLimit = !isAdmin && activeCount >= MAX_ACTIVE_ORDERS_PER_USER;
 
   return (
     <div className="space-y-4">
@@ -48,7 +54,7 @@ export function OrderSubmitBar({
               Google Sign-In required to submit orders
             </p>
             <p className="text-xs text-[#7C2D12]">
-              Signing in sends your ticket directly to the Layer &amp; Beam studio queue so we can
+              Signing in sends your ticket directly to the Layer &amp; Laser Studio queue so we can
               track your print and message you.
             </p>
           </div>
@@ -63,29 +69,72 @@ export function OrderSubmitBar({
         </div>
       )}
 
-      {blockedByActiveOrder && activeOrder && (
-        <div className="bg-[#FEF2F2] border border-[#FECACA] rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      {canSubmitAsVerifiedUser && activeCount > 0 && (
+        <div
+          className={`rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 border ${
+            atActiveOrderLimit
+              ? 'bg-[#FEF2F2] border-[#FECACA]'
+              : 'bg-[#F8F8F6] border-[#E2E2DF]'
+          }`}
+        >
           <div className="flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" aria-hidden="true" />
+            {atActiveOrderLimit ? (
+              <Lock className="w-4 h-4 text-[#DC2626] shrink-0 mt-0.5" aria-hidden="true" />
+            ) : (
+              <AlertCircle className="w-4 h-4 text-[#C2410C] shrink-0 mt-0.5" aria-hidden="true" />
+            )}
             <div className="space-y-0.5">
-              <p className="text-xs font-semibold text-[#991B1B]">
-                Maximum 1 active order at a time
+              <p className="text-xs font-semibold text-[#18181B] font-mono tabular-nums">
+                {atActiveOrderLimit
+                  ? `Active Order Limit Reached (${activeCount}/${MAX_ACTIVE_ORDERS_PER_USER} active across 3D Print & Laser)`
+                  : isAdmin
+                    ? `Active Studio Orders: ${activeCount} (Studio Admin Exempt)`
+                    : `Active Orders: ${activeCount}/${MAX_ACTIVE_ORDERS_PER_USER} used (${
+                        MAX_ACTIVE_ORDERS_PER_USER - activeCount
+                      } slot remaining across 3D Print & Laser)`}
               </p>
-              <p className="text-xs text-[#7F1D1D]">
-                You already have active ticket{' '}
-                <strong className="font-mono">{activeOrder.orderCode}</strong> ({activeOrder.status}
-                ). Wait until it is Picked Up or cancel it in Order Tracker before placing another
-                order.
+              <p className="text-xs text-[#52525B]">
+                {atActiveOrderLimit ? (
+                  <>
+                    You currently have{' '}
+                    <span className="font-mono text-[#18181B]">
+                      {activeOrders.map((o) => `#${o.orderCode}`).join(' & ')}
+                    </span>{' '}
+                    in progress. Customers can hold up to {MAX_ACTIVE_ORDERS_PER_USER} combined
+                    active orders until one is picked up or cancelled—or submit a{' '}
+                    <strong className="font-medium text-[#18181B]">Special Request</strong> anytime.
+                  </>
+                ) : (
+                  <>
+                    Active tickets:{' '}
+                    <span className="font-mono text-[#18181B]">
+                      {activeOrders.map((o) => `#${o.orderCode} (${o.status})`).join(', ')}
+                    </span>
+                    . Pickup in {PICKUP_LOCATION_AND_HOURS}.
+                  </>
+                )}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onNavigateToTracker}
-            className="px-3.5 py-2 text-xs font-semibold text-white bg-[#18181B] rounded-lg hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0"
-          >
-            View {activeOrder.orderCode}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onNavigateToTracker}
+              className="px-3 py-1.5 text-xs font-medium text-[#18181B] bg-white border border-[#D4D4D0] rounded-lg hover:bg-[#EFEFED] transition-colors whitespace-nowrap shrink-0"
+            >
+              View Active Orders
+            </button>
+            {atActiveOrderLimit && (
+              <button
+                type="button"
+                onClick={onNavigateToSpecialRequests}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-[#18181B] rounded-lg hover:bg-[#27272A] transition-colors whitespace-nowrap shrink-0"
+              >
+                Open Special Requests
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -102,7 +151,7 @@ export function OrderSubmitBar({
               Payment Type (Pay at Pickup)
             </span>
             <span className="block text-[11px] text-[#52525B]">
-              No charge at submit — pay at {PICKUP_ROOM_LABEL}
+              No charge at submit — pay at {PICKUP_LOCATION_AND_HOURS}
             </span>
           </div>
           <div
@@ -131,12 +180,14 @@ export function OrderSubmitBar({
         {canSubmitAsVerifiedUser ? (
           <button
             type="submit"
-            disabled={submitting || blockedByActiveOrder}
+            disabled={submitting || atActiveOrderLimit}
             className="w-full sm:w-auto px-7 py-3.5 text-sm font-semibold text-white bg-[#C2410C] rounded-lg hover:bg-[#9A3412] disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
           >
-            {submitting
-              ? submittingLabel
-              : `${submitLabel} · ${formatCurrency(totalPrice)}`}
+            {atActiveOrderLimit
+              ? `2 Active Orders Limit Reached`
+              : submitting
+                ? submittingLabel
+                : `${submitLabel} · ${formatCurrency(totalPrice)}`}
           </button>
         ) : (
           <button

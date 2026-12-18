@@ -4,6 +4,8 @@ import {
   DEFAULT_LASER_MATERIALS,
   DEFAULT_LASER_PRICING,
   DEFAULT_PRINT_PRICING,
+  FILAMENT_PRICING_GROUPS,
+  FILAMENT_RATE_KEY_BY_TYPE,
   FILAMENT_TYPE_GUIDES,
 } from '../data/defaults';
 import type { LaserPricingConfig, PrintPricingConfig } from '../types/fabrication';
@@ -240,107 +242,38 @@ export function PricingManagerView({
                 ))}
               </div>
             )}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-              <RateField
-                id="pp-pla-basic"
-                label="PLA Basic ($/g)"
-                step="0.005"
-                value={printDraft.plaBasicPerGram}
-                editable={isAdmin}
-                formatPrefix="$"
-                decimals={3}
-                onChange={(v) => updatePrintField('plaBasicPerGram', v)}
-              />
-              <RateField
-                id="pp-petg-basic"
-                label="PETG Basic ($/g)"
-                step="0.005"
-                value={printDraft.petgBasicPerGram}
-                editable={isAdmin}
-                formatPrefix="$"
-                decimals={3}
-                onChange={(v) => updatePrintField('petgBasicPerGram', v)}
-              />
-              <RateField
-                id="pp-abs"
-                label="ABS ($/g)"
-                step="0.005"
-                value={printDraft.absPerGram}
-                editable={isAdmin}
-                formatPrefix="$"
-                decimals={3}
-                onChange={(v) => updatePrintField('absPerGram', v)}
-              />
-              <RateField
-                id="pp-pla-cf"
-                label="PLA CF ($/g)"
-                step="0.005"
-                value={printDraft.plaCfPerGram}
-                editable={isAdmin}
-                formatPrefix="$"
-                decimals={3}
-                onChange={(v) => updatePrintField('plaCfPerGram', v)}
-              />
-              <RateField
-                id="pp-pla-support"
-                label="PLA Support ($/g)"
-                step="0.005"
-                value={printDraft.plaSupportPerGram}
-                editable={isAdmin}
-                formatPrefix="$"
-                decimals={3}
-                onChange={(v) => updatePrintField('plaSupportPerGram', v)}
-              />
-              <RateField
-                id="pp-pla-filament"
-                label="PLA Filament ($/g)"
-                step="0.005"
-                value={printDraft.plaFilamentPerGram}
-                editable={isAdmin}
-                formatPrefix="$"
-                decimals={3}
-                onChange={(v) => updatePrintField('plaFilamentPerGram', v)}
-              />
-              <RateField
-                id="pp-matte"
-                label="Matte PLA ($/g)"
-                step="0.005"
-                value={printDraft.mattePlaPerGram}
-                editable={isAdmin}
-                formatPrefix="$"
-                decimals={3}
-                onChange={(v) => updatePrintField('mattePlaPerGram', v)}
-              />
-              <RateField
-                id="pp-silk"
-                label="Silk PLA ($/g)"
-                step="0.005"
-                value={printDraft.silkPlaPerGram}
-                editable={isAdmin}
-                formatPrefix="$"
-                decimals={3}
-                onChange={(v) => updatePrintField('silkPlaPerGram', v)}
-              />
-              <RateField
-                id="pp-plus"
-                label="PLA+ ($/g)"
-                step="0.005"
-                value={printDraft.plaPlusPerGram}
-                editable={isAdmin}
-                formatPrefix="$"
-                decimals={3}
-                onChange={(v) => updatePrintField('plaPlusPerGram', v)}
-              />
-              <RateField
-                id="pp-marble"
-                label="Marble PLA ($/g)"
-                step="0.005"
-                value={printDraft.marblePlaPerGram}
-                editable={isAdmin}
-                formatPrefix="$"
-                decimals={3}
-                onChange={(v) => updatePrintField('marblePlaPerGram', v)}
-              />
+            <div className="space-y-4">
+              {FILAMENT_PRICING_GROUPS.map((group) => (
+                <div
+                  key={group.id}
+                  className="bg-[#F8F8F6] border border-[#E2E2DF] rounded-lg p-4 space-y-3"
+                >
+                  <div>
+                    <h4 className="text-xs font-semibold text-[#18181B]">{group.title}</h4>
+                    <p className="text-[11px] text-[#52525B]">{group.subtitle}</p>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {group.types.map((filamentType) => {
+                      const fieldKey = FILAMENT_RATE_KEY_BY_TYPE[filamentType];
+                      return (
+                        <RateField
+                          key={fieldKey}
+                          id={`pp-${fieldKey}`}
+                          label={`${filamentType} ($/g)`}
+                          step="0.005"
+                          value={
+                            Number(printDraft[fieldKey] ?? DEFAULT_PRINT_PRICING[fieldKey])
+                          }
+                          editable={isAdmin}
+                          formatPrefix="$"
+                          decimals={3}
+                          onChange={(v) => updatePrintField(fieldKey, v)}
+                        />
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -503,8 +436,28 @@ export function PricingManagerView({
           </div>
 
           <div className="pt-2 border-t border-[#EFEFED] space-y-3">
-            <h3 className="text-sm font-semibold text-[#18181B]">Turnaround, Minimums &amp; Discounts</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <h3 className="text-sm font-semibold text-[#18181B]">
+              Bring Your Own Item, Wood Stain, Turnaround &amp; Discounts
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <RateField
+                id="lp-byo-item"
+                label="BYO Item Flat Price ($ / item)"
+                step="0.50"
+                value={laserDraft.byoItemPrice ?? DEFAULT_LASER_PRICING.byoItemPrice}
+                editable={isAdmin}
+                formatPrefix="$"
+                onChange={(v) => updateLaserField('byoItemPrice', v)}
+              />
+              <RateField
+                id="lp-stain-item"
+                label="Wood Stain Fee ($ / item)"
+                step="0.50"
+                value={laserDraft.stainPricePerItem ?? DEFAULT_LASER_PRICING.stainPricePerItem}
+                editable={isAdmin}
+                formatPrefix="$"
+                onChange={(v) => updateLaserField('stainPricePerItem', v)}
+              />
               <RateField
                 id="lp-rush"
                 label="Rush Multiplier"

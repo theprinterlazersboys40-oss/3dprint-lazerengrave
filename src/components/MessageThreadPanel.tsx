@@ -80,7 +80,7 @@ export function MessageThreadPanel({
         ) : (
           messages.map((msg) => {
             const isSelf = msg.senderRole === viewerRole;
-            const roleLabel = msg.senderRole === 'studio' ? 'Layer & Beam Studio' : msg.senderName;
+            const roleLabel = msg.senderRole === 'studio' ? 'Layer & Laser Studio' : msg.senderName;
             return (
               <div
                 key={msg.id}

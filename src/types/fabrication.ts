@@ -5,6 +5,12 @@ export type PaymentMethod = 'Cash' | 'Cash App';
 export const PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'Cash App'];
 
 export const PICKUP_ROOM_LABEL = "Walsh's Room 245";
+export const PICKUP_HOURS_LABEL = 'in the morning or at lunch';
+export const PICKUP_LOCATION_AND_HOURS = "Walsh's Room 245 in the morning or at lunch";
+
+export const XTOOL_S1_MAX_WIDTH_CM = 49.8;
+export const XTOOL_S1_MAX_HEIGHT_CM = 31.9;
+export const LASER_BYO_MATERIAL_ID = 'laser-byo-item';
 
 export type OrderStatus =
   | 'Not Viewed'
@@ -51,27 +57,99 @@ export interface SpecialRequest {
   updatedAt: string;
 }
 
+export type FilamentFamilyId = 'pla' | 'petg' | 'abs-asa' | 'tpu' | 'engineering' | 'support';
+
 export type PlaType =
+  // PLA Standard & Decorative
   | 'PLA Basic'
-  | 'PETG Basic'
-  | 'ABS'
-  | 'PLA CF'
-  | 'PLA Support'
   | 'PLA Filament'
   | 'Matte PLA'
   | 'Silk PLA'
   | 'PLA+'
-  | 'Marble PLA';
+  | 'Marble PLA'
+  | 'PLA Lite'
+  | 'PLA Metal'
+  | 'PLA Sparkle'
+  | 'PLA Galaxy'
+  | 'PLA Wood'
+  | 'PLA Translucent'
+  | 'PLA Glow'
+  | 'PLA Aero'
+  | 'PLA Pure'
+  | 'PLA CF'
+  // PETG
+  | 'PETG Basic'
+  | 'PETG HF'
+  | 'PETG Matte'
+  | 'PETG Translucent'
+  | 'PETG-CF'
+  // ABS & ASA
+  | 'ABS'
+  | 'ABS-GF'
+  | 'ASA'
+  | 'ASA-CF'
+  | 'ASA Aero'
+  // TPU (Flexible)
+  | 'TPU 95A HF'
+  | 'TPU 90A'
+  | 'TPU 85A'
+  | 'TPU 75A'
+  | 'TPU for AMS'
+  // PA / Nylon, PET, PC & High-Temp Engineering
+  | 'PAHT-CF'
+  | 'PA6-CF'
+  | 'PA6-GF'
+  | 'PPA-CF'
+  | 'PET-CF'
+  | 'PC'
+  | 'PC FR'
+  | 'PPS-CF'
+  // Support Filaments
+  | 'PLA Support'
+  | 'Support for PLA/PETG'
+  | 'Support for ABS'
+  | 'PVA';
 
 export type LaserCategory =
   | 'Hardwood'
   | 'Plywood'
+  | 'MDF'
+  | 'Softwood'
+  | 'Bamboo'
   | 'Cast Acrylic'
+  | 'Opaque Plastics'
+  | 'Silicone & Rubber'
   | 'Anodized Metal'
+  | 'Coated Metal'
+  | 'Stainless Steel'
+  | 'Brass & Copper'
+  | 'Bare Aluminum'
   | 'Slate'
-  | 'Leather';
+  | 'Ceramic'
+  | 'Coated Glass'
+  | 'Leather'
+  | 'Faux Leather'
+  | 'Fabric & Felt'
+  | 'Cork'
+  | 'Paper & Cardstock';
 
-export type LaserOperationMode = 'Engrave Only' | 'Cut Only' | 'Engrave + Cut';
+export type LaserItemKind = 'sheet' | 'blank';
+
+export type LaserOperationMode = 'Engrave Only' | 'Cut Only' | 'Engrave + Cut' | 'Stain Only';
+
+export type StainTone = 'Clear' | 'Light' | 'Medium' | 'Dark';
+
+export const STAIN_TONES: StainTone[] = ['Clear', 'Light', 'Medium', 'Dark'];
+
+export interface StainOption {
+  id: string;
+  name: string;
+  tone: StainTone;
+  swatchHex: string;
+  notes?: string;
+  inStock: boolean;
+  updatedAt: string;
+}
 
 export type LayerResolution = '0.12mm Fine' | '0.20mm Standard' | '0.28mm Draft';
 
@@ -86,27 +164,96 @@ export type AppTab =
   | 'inventory'
   | 'help';
 
-export const PLA_TYPES: PlaType[] = [
-  'PLA Basic',
-  'PETG Basic',
-  'ABS',
-  'PLA CF',
-  'PLA Support',
-  'PLA Filament',
-  'Matte PLA',
-  'Silk PLA',
-  'PLA+',
-  'Marble PLA',
+export const FILAMENT_GROUPS: {
+  id: FilamentFamilyId;
+  label: string;
+  types: PlaType[];
+}[] = [
+  {
+    id: 'pla',
+    label: 'Bambu PLA Family',
+    types: [
+      'PLA Basic',
+      'Matte PLA',
+      'Silk PLA',
+      'PLA+',
+      'Marble PLA',
+      'PLA Filament',
+      'PLA Lite',
+      'PLA Metal',
+      'PLA Sparkle',
+      'PLA Galaxy',
+      'PLA Wood',
+      'PLA Translucent',
+      'PLA Glow',
+      'PLA Aero',
+      'PLA Pure',
+      'PLA CF',
+    ],
+  },
+  {
+    id: 'petg',
+    label: 'Bambu PETG Family',
+    types: ['PETG Basic', 'PETG HF', 'PETG Matte', 'PETG Translucent', 'PETG-CF'],
+  },
+  {
+    id: 'abs-asa',
+    label: 'Bambu ABS & ASA',
+    types: ['ABS', 'ABS-GF', 'ASA', 'ASA-CF', 'ASA Aero'],
+  },
+  {
+    id: 'tpu',
+    label: 'Bambu TPU (Flexible)',
+    types: ['TPU 95A HF', 'TPU 90A', 'TPU 85A', 'TPU 75A', 'TPU for AMS'],
+  },
+  {
+    id: 'engineering',
+    label: 'Bambu Engineering (PA, PET, PC, PPS)',
+    types: ['PAHT-CF', 'PA6-CF', 'PA6-GF', 'PPA-CF', 'PET-CF', 'PC', 'PC FR', 'PPS-CF'],
+  },
+  {
+    id: 'support',
+    label: 'Bambu Support Filaments',
+    types: ['PLA Support', 'Support for PLA/PETG', 'Support for ABS', 'PVA'],
+  },
 ];
 
-export const LASER_CATEGORIES: LaserCategory[] = [
+export const PLA_TYPES: PlaType[] = FILAMENT_GROUPS.flatMap((group) => group.types);
+
+export const STAIN_ELIGIBLE_WOOD_CATEGORIES: LaserCategory[] = [
   'Hardwood',
   'Plywood',
-  'Cast Acrylic',
-  'Anodized Metal',
-  'Slate',
-  'Leather',
+  'MDF',
+  'Softwood',
+  'Bamboo',
 ];
+
+export const LASER_CATEGORY_GROUPS: { label: string; categories: LaserCategory[] }[] = [
+  {
+    label: 'Wood & Engineered Wood (Diode · Stainable)',
+    categories: ['Hardwood', 'Plywood', 'MDF', 'Softwood', 'Bamboo'],
+  },
+  {
+    label: 'Acrylic, Plastics & Rubber (Diode / 2W IR)',
+    categories: ['Cast Acrylic', 'Opaque Plastics', 'Silicone & Rubber'],
+  },
+  {
+    label: 'Metals (Diode Coated / 2W IR Bare)',
+    categories: ['Anodized Metal', 'Coated Metal', 'Stainless Steel', 'Brass & Copper', 'Bare Aluminum'],
+  },
+  {
+    label: 'Stone, Ceramic & Glass',
+    categories: ['Slate', 'Ceramic', 'Coated Glass'],
+  },
+  {
+    label: 'Leather, Fabric, Cork & Paper (Diode)',
+    categories: ['Leather', 'Faux Leather', 'Fabric & Felt', 'Cork', 'Paper & Cardstock'],
+  },
+];
+
+export const LASER_CATEGORIES: LaserCategory[] = LASER_CATEGORY_GROUPS.flatMap(
+  (group) => group.categories
+);
 
 export const ORDER_STATUS_STEPS: OrderStatus[] = [
   'Not Viewed',
@@ -121,6 +268,7 @@ export const ORDER_STATUS_STEPS: OrderStatus[] = [
  * Synchronized validation limits matching firebase-blueprint.json & firestore.rules.
  */
 export const MAX_FILAMENTS_PER_ORDER = 5;
+export const MAX_ACTIVE_ORDERS_PER_USER = 2;
 
 export const BLUEPRINT_LIMITS = {
   maxIdLength: 128,
@@ -138,9 +286,13 @@ export const BLUEPRINT_LIMITS = {
   maxFileName: 140,
   maxMaterialId: 64,
   maxMaterialLabel: 100,
+  maxStainId: 64,
+  maxStainName: 60,
+  maxStainLabel: 80,
+  maxStainNotes: 120,
   maxSpecsSummary: 200,
   maxNotes: 500,
-  orderCodePattern: /^LB-[0-9]{4,8}$/,
+  orderCodePattern: /^(?:LB-(?:3D|LZ)-[0-9]{4,8}|LB-[0-9]{4,8})$/,
   specialRequestCodePattern: /^SR-[0-9]{4,8}$/,
   hexPattern: /^#[0-9A-Fa-f]{6}$/,
   idPattern: /^[a-zA-Z0-9_-]+$/,
@@ -159,6 +311,39 @@ export interface PrintPricingConfig {
   silkPlaPerGram: number;
   plaPlusPerGram: number;
   marblePlaPerGram: number;
+  plaLitePerGram: number;
+  plaMetalPerGram: number;
+  plaSparklePerGram: number;
+  plaGalaxyPerGram: number;
+  plaWoodPerGram: number;
+  plaTranslucentPerGram: number;
+  plaGlowPerGram: number;
+  plaAeroPerGram: number;
+  plaPurePerGram: number;
+  petgHfPerGram: number;
+  petgMattePerGram: number;
+  petgTranslucentPerGram: number;
+  petgCfPerGram: number;
+  absGfPerGram: number;
+  asaPerGram: number;
+  asaCfPerGram: number;
+  asaAeroPerGram: number;
+  tpu95aHfPerGram: number;
+  tpu90aPerGram: number;
+  tpu85aPerGram: number;
+  tpu75aPerGram: number;
+  tpuForAmsPerGram: number;
+  pahtCfPerGram: number;
+  pa6CfPerGram: number;
+  pa6GfPerGram: number;
+  ppaCfPerGram: number;
+  petCfPerGram: number;
+  pcPerGram: number;
+  pcFrPerGram: number;
+  ppsCfPerGram: number;
+  supportPlaPetgPerGram: number;
+  supportAbsPerGram: number;
+  pvaPerGram: number;
   fineLayerMultiplier: number;
   rushMultiplier: number;
   bulkDiscountFivePct: number;
@@ -175,6 +360,8 @@ export interface LaserPricingConfig {
   passMultiplier: number;
   highDetailDpiMultiplier: number;
   materialMarkupPct: number;
+  byoItemPrice: number;
+  stainPricePerItem: number;
   rushMultiplier: number;
   bulkDiscountTenPct: number;
   minimumOrderTotal: number;
@@ -201,6 +388,8 @@ export interface LaserMaterialItem {
   id: string;
   name: string;
   category: LaserCategory;
+  itemKind?: LaserItemKind;
+  colorName?: string;
   thicknessMm: number;
   sheetWidthCm: number;
   sheetHeightCm: number;
@@ -231,6 +420,8 @@ export interface FabricationOrder {
   materialLabel: string;
   plaType?: string;
   laserMode?: string;
+  stainId?: string;
+  stainLabel?: string;
   quantity: number;
   rushOrder: boolean;
   paymentMethod: PaymentMethod;
@@ -261,6 +452,7 @@ export interface PrintQuoteInput {
 
 export interface FilamentTypeGuide {
   type: PlaType;
+  family: FilamentFamilyId;
   tagline: string;
   description: string;
   bestFor: string;
@@ -268,6 +460,15 @@ export interface FilamentTypeGuide {
   heatResistance: string;
   finish: string;
   nozzleTempC: number;
+}
+
+export type BeginnerFaqCategory = 'basics' | 'makerworld' | 'materials' | 'orders';
+
+export interface BeginnerFaqItem {
+  id: string;
+  category: BeginnerFaqCategory;
+  question: string;
+  answer: string;
 }
 
 export interface PrintQuoteBreakdown {
@@ -299,6 +500,8 @@ export interface LaserQuoteInput {
   dpi: LaserDpi;
   quantity: number;
   rushOrder: boolean;
+  bringOwnItem?: boolean;
+  stainSelected?: boolean;
 }
 
 export interface LaserQuoteBreakdown {
@@ -306,10 +509,12 @@ export interface LaserQuoteBreakdown {
   engraveCostPerUnit: number;
   cutCostPerUnit: number;
   materialCostPerUnit: number;
+  stainCostPerUnit: number;
   rushFeeTotal: number;
   discountPct: number;
   discountAmount: number;
   unitPrice: number;
   totalPrice: number;
   sheetSharePct: number;
+  isBlankItem?: boolean;
 }

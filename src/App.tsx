@@ -8,19 +8,24 @@ import { OrderTrackerView, type SubmittedTicketNotice } from './components/Order
 import { PricingManagerView } from './components/PricingManagerView';
 import { PrintServiceView } from './components/PrintServiceView';
 import { SpecialRequestsView } from './components/SpecialRequestsView';
+import { TicketSubmissionModal } from './components/TicketSubmissionModal';
 import { TopBar } from './components/TopBar';
 import {
   DEFAULT_LASER_MATERIALS,
   DEFAULT_LASER_PRICING,
   DEFAULT_PRINT_MATERIALS,
   DEFAULT_PRINT_PRICING,
+  DEFAULT_STAIN_OPTIONS,
+  STARTER_LASER_BLANK_ITEMS,
 } from './data/defaults';
 import {
   auth,
   createOrderInFirestore,
   createSpecialRequestInFirestore,
   deleteLaserMaterialInFirestore,
+  deleteOrderInFirestore,
   deletePrintMaterialInFirestore,
+  deleteStainOptionInFirestore,
   fetchPublicCatalog,
   isUserAdmin,
   saveLaserPricingToFirestore,
@@ -38,27 +43,32 @@ import {
   updateSpecialRequestInFirestore,
   upsertLaserMaterialInFirestore,
   upsertPrintMaterialInFirestore,
+  upsertStainOptionInFirestore,
 } from './firebase/client';
-import type {
-  AppTab,
-  FabricationOrder,
-  LaserMaterialItem,
-  LaserOperationMode,
-  LaserPricingConfig,
-  OrderStatus,
-  PaymentMethod,
-  PlaType,
-  PrintMaterialItem,
-  PrintPricingConfig,
-  SpecialRequest,
-  SpecialRequestStatus,
-  SpecialRequestType,
-  ThreadMessage,
+import {
+  LASER_BYO_MATERIAL_ID,
+  MAX_ACTIVE_ORDERS_PER_USER,
+  type AppTab,
+  type FabricationOrder,
+  type LaserMaterialItem,
+  type LaserOperationMode,
+  type LaserPricingConfig,
+  type OrderStatus,
+  type PaymentMethod,
+  type PlaType,
+  type PrintMaterialItem,
+  type PrintPricingConfig,
+  type SpecialRequest,
+  type SpecialRequestStatus,
+  type SpecialRequestType,
+  type StainOption,
+  type ThreadMessage,
 } from './types/fabrication';
 import {
-  findActiveUserOrder,
+  canUserCreateRegularOrder,
   generateOrderCode,
   generateSpecialRequestCode,
+  getActiveUserOrders,
 } from './utils/fabricationLogic';
 
 const STORAGE_KEYS = {
@@ -66,6 +76,7 @@ const STORAGE_KEYS = {
   laserPricing: 'lb_laser_pricing_v2',
   printMaterials: 'lb_print_materials_v2',
   laserMaterials: 'lb_laser_materials_v2',
+  stainOptions: 'lb_stain_options_v1',
 } as const;
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -86,21 +97,26 @@ function writeStorage<T>(key: string, value: T): void {
   }
 }
 
+const STARTER_BLANKS_SEEDED_KEY = 'lb_starter_blanks_seeded_v1';
+
 function StudioApp() {
   const [activeTab, setActiveTab] = useState<AppTab>('print');
-  const [helpFocusSection, setHelpFocusSection] = useState<'top' | 'filaments'>('top');
+  const [helpFocusSection, setHelpFocusSection] = useState<'top' | 'filaments' | 'vector'>('top');
   const [selectedTrackerOrderId, setSelectedTrackerOrderId] = useState<string>('');
   const [recentSubmittedTicket, setRecentSubmittedTicket] = useState<SubmittedTicketNotice | null>(
     null
   );
 
-  const handleSelectTab = useCallback((tab: AppTab, helpFocus: 'top' | 'filaments' = 'top') => {
-    setHelpFocusSection(helpFocus);
-    setActiveTab(tab);
-    if (tab !== 'help' || helpFocus === 'top') {
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-    }
-  }, []);
+  const handleSelectTab = useCallback(
+    (tab: AppTab, helpFocus: 'top' | 'filaments' | 'vector' = 'top') => {
+      setHelpFocusSection(helpFocus);
+      setActiveTab(tab);
+      if (tab !== 'help' || helpFocus === 'top') {
+        window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+      }
+    },
+    []
+  );
 
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -121,14 +137,24 @@ function StudioApp() {
   const [laserMaterials, setLaserMaterials] = useState<LaserMaterialItem[]>(() =>
     readStorage(STORAGE_KEYS.laserMaterials, DEFAULT_LASER_MATERIALS)
   );
+  const [stainOptions, setStainOptions] = useState<StainOption[]>(() =>
+    readStorage(STORAGE_KEYS.stainOptions, DEFAULT_STAIN_OPTIONS)
+  );
   const [orders, setOrders] = useState<FabricationOrder[]>([]);
   const [ordersLoading, setOrdersLoading] = useState<boolean>(false);
   const [specialRequests, setSpecialRequests] = useState<SpecialRequest[]>([]);
   const [specialRequestsLoading, setSpecialRequestsLoading] = useState<boolean>(false);
 
   const admin = useMemo(() => isUserAdmin(user), [user]);
-  const activeUserOrder = useMemo(
-    () => findActiveUserOrder(orders, user?.uid),
+  const isVerifiedAccount = useMemo(
+    () =>
+      Boolean(
+        user?.emailVerified || user?.providerData?.some((p) => p.providerId === 'google.com')
+      ),
+    [user]
+  );
+  const activeUserOrders = useMemo(
+    () => getActiveUserOrders(orders, user?.uid),
     [orders, user?.uid]
   );
 
@@ -161,8 +187,17 @@ function StudioApp() {
           writeStorage(STORAGE_KEYS.printMaterials, catalog.printMaterials);
         }
         if (catalog.laserMaterials.length > 0) {
-          setLaserMaterials(catalog.laserMaterials);
-          writeStorage(STORAGE_KEYS.laserMaterials, catalog.laserMaterials);
+          const hasBlanks = catalog.laserMaterials.some((m) => m.itemKind === 'blank');
+          const mergedLaser =
+            !hasBlanks && !readStorage(STARTER_BLANKS_SEEDED_KEY, false)
+              ? [...catalog.laserMaterials, ...STARTER_LASER_BLANK_ITEMS]
+              : catalog.laserMaterials;
+          setLaserMaterials(mergedLaser);
+          writeStorage(STORAGE_KEYS.laserMaterials, mergedLaser);
+        }
+        if (catalog.stainOptions.length > 0) {
+          setStainOptions(catalog.stainOptions);
+          writeStorage(STORAGE_KEYS.stainOptions, catalog.stainOptions);
         }
       } catch (err) {
         console.error('Catalog sync fallback to local defaults:', err);
@@ -174,10 +209,10 @@ function StudioApp() {
     };
   }, []);
 
-  // Subscribe to live orders from Firestore whenever auth resolves with a verified user
+  // Subscribe to live orders from Firestore whenever auth resolves with a signed-in user
   useEffect(() => {
     if (!authReady) return;
-    if (!user || !user.emailVerified) {
+    if (!user) {
       setOrders([]);
       setOrdersLoading(false);
       return;
@@ -197,16 +232,42 @@ function StudioApp() {
               laserPricing: DEFAULT_LASER_PRICING,
               printMaterials: DEFAULT_PRINT_MATERIALS,
               laserMaterials: DEFAULT_LASER_MATERIALS,
+              stainOptions: DEFAULT_STAIN_OPTIONS,
             });
             if (!cancelled) {
               setPrintPricing(DEFAULT_PRINT_PRICING);
               setLaserPricing(DEFAULT_LASER_PRICING);
               setPrintMaterials(DEFAULT_PRINT_MATERIALS);
               setLaserMaterials(DEFAULT_LASER_MATERIALS);
+              setStainOptions(DEFAULT_STAIN_OPTIONS);
               writeStorage(STORAGE_KEYS.printPricing, DEFAULT_PRINT_PRICING);
               writeStorage(STORAGE_KEYS.laserPricing, DEFAULT_LASER_PRICING);
               writeStorage(STORAGE_KEYS.printMaterials, DEFAULT_PRINT_MATERIALS);
               writeStorage(STORAGE_KEYS.laserMaterials, DEFAULT_LASER_MATERIALS);
+              writeStorage(STORAGE_KEYS.stainOptions, DEFAULT_STAIN_OPTIONS);
+              writeStorage(STARTER_BLANKS_SEEDED_KEY, true);
+            }
+          } else {
+            if (catalog.stainOptions.length === 0) {
+              await Promise.all(DEFAULT_STAIN_OPTIONS.map((s) => upsertStainOptionInFirestore(s)));
+              if (!cancelled) {
+                setStainOptions(DEFAULT_STAIN_OPTIONS);
+                writeStorage(STORAGE_KEYS.stainOptions, DEFAULT_STAIN_OPTIONS);
+              }
+            }
+            if (
+              !catalog.laserMaterials.some((m) => m.itemKind === 'blank') &&
+              !readStorage(STARTER_BLANKS_SEEDED_KEY, false)
+            ) {
+              await Promise.all(
+                STARTER_LASER_BLANK_ITEMS.map((item) => upsertLaserMaterialInFirestore(item))
+              );
+              writeStorage(STARTER_BLANKS_SEEDED_KEY, true);
+              if (!cancelled) {
+                const nextLaser = [...catalog.laserMaterials, ...STARTER_LASER_BLANK_ITEMS];
+                setLaserMaterials(nextLaser);
+                writeStorage(STORAGE_KEYS.laserMaterials, nextLaser);
+              }
             }
           }
         } catch (err) {
@@ -235,10 +296,10 @@ function StudioApp() {
     };
   }, [authReady, user, admin]);
 
-  // Subscribe to private special requests whenever a verified user is signed in
+  // Subscribe to private special requests whenever a user is signed in
   useEffect(() => {
     if (!authReady) return;
-    if (!user || !user.emailVerified) {
+    if (!user) {
       setSpecialRequests([]);
       setSpecialRequestsLoading(false);
       return;
@@ -345,9 +406,38 @@ function StudioApp() {
     async (id: string) => {
       if (!user || !admin) return;
       await deleteLaserMaterialInFirestore(id);
+      writeStorage(STARTER_BLANKS_SEEDED_KEY, true);
       setLaserMaterials((prev) => {
         const next = prev.filter((m) => m.id !== id);
         writeStorage(STORAGE_KEYS.laserMaterials, next);
+        return next;
+      });
+    },
+    [user, admin]
+  );
+
+  const handleUpsertStainOption = useCallback(
+    async (item: StainOption) => {
+      if (!user || !admin) return;
+      await upsertStainOptionInFirestore(item);
+      setStainOptions((prev) => {
+        const exists = prev.some((s) => s.id === item.id);
+        const next = exists ? prev.map((s) => (s.id === item.id ? item : s)) : [...prev, item];
+        next.sort((a, b) => a.name.localeCompare(b.name));
+        writeStorage(STORAGE_KEYS.stainOptions, next);
+        return next;
+      });
+    },
+    [user, admin]
+  );
+
+  const handleDeleteStainOption = useCallback(
+    async (id: string) => {
+      if (!user || !admin) return;
+      await deleteStainOptionInFirestore(id);
+      setStainOptions((prev) => {
+        const next = prev.filter((s) => s.id !== id);
+        writeStorage(STORAGE_KEYS.stainOptions, next);
         return next;
       });
     },
@@ -374,16 +464,19 @@ function StudioApp() {
       customerName: string;
       customerEmail: string;
     }): Promise<string> => {
-      if (!user || !user.emailVerified) {
+      if (!user) {
         throw new Error('Please sign in with Google before submitting an order.');
       }
-      if (activeUserOrder) {
+      if (!canUserCreateRegularOrder(orders, user.uid, admin)) {
         throw new Error(
-          `You already have an active order (${activeUserOrder.orderCode}). Only 1 active order is allowed at a time.`
+          `You can only have ${MAX_ACTIVE_ORDERS_PER_USER} active orders at once across 3D Printing and Laser. Wait until one is picked up or cancelled, or send a Special Request.`
         );
       }
 
-      const orderCode = generateOrderCode(orders.map((o) => o.orderCode));
+      const orderCode = generateOrderCode(
+        orders.map((o) => o.orderCode),
+        '3d-print'
+      );
       const now = new Date().toISOString();
       const primaryMaterial = payload.materials[0];
 
@@ -440,11 +533,13 @@ function StudioApp() {
         orderCode,
         paymentMethod: payload.paymentMethod,
         totalPrice: payload.totalPrice,
+        serviceType: '3d-print',
+        projectTitle: payload.projectTitle,
       });
       handleSelectTab('tracker');
       return orderCode;
     },
-    [activeUserOrder, handleSelectTab, orders, user]
+    [admin, handleSelectTab, orders, user]
   );
 
   const handleSubmitLaserOrder = useCallback(
@@ -454,8 +549,12 @@ function StudioApp() {
       makerWorldModelId?: string;
       fileName?: string;
       fileSizeKb?: number;
-      material: LaserMaterialItem;
+      material?: LaserMaterialItem;
+      bringOwnItem?: boolean;
+      byoItemDescription?: string;
       laserMode: LaserOperationMode;
+      stainId?: string;
+      stainLabel?: string;
       quantity: number;
       rushOrder: boolean;
       paymentMethod: PaymentMethod;
@@ -466,17 +565,34 @@ function StudioApp() {
       customerName: string;
       customerEmail: string;
     }): Promise<string> => {
-      if (!user || !user.emailVerified) {
+      if (!user) {
         throw new Error('Please sign in with Google before submitting an order.');
       }
-      if (activeUserOrder) {
+      if (!canUserCreateRegularOrder(orders, user.uid, admin)) {
         throw new Error(
-          `You already have an active order (${activeUserOrder.orderCode}). Only 1 active order is allowed at a time.`
+          `You can only have ${MAX_ACTIVE_ORDERS_PER_USER} active orders at once across 3D Printing and Laser. Wait until one is picked up or cancelled, or send a Special Request.`
         );
       }
 
-      const orderCode = generateOrderCode(orders.map((o) => o.orderCode));
+      const orderCode = generateOrderCode(
+        orders.map((o) => o.orderCode),
+        'laser'
+      );
       const now = new Date().toISOString();
+      const isByoLaser = Boolean(payload.bringOwnItem || payload.laserMode === 'Stain Only');
+      const materialId = isByoLaser
+        ? LASER_BYO_MATERIAL_ID
+        : payload.material?.id || LASER_BYO_MATERIAL_ID;
+      const materialLabel = isByoLaser
+        ? `${payload.laserMode === 'Stain Only' ? 'Stain-Only Wood' : 'BYO Item'}: ${(
+            payload.byoItemDescription || 'Customer Wood Item'
+          ).trim()}`.slice(0, 100)
+        : payload.material
+          ? `${payload.material.name}${
+              payload.material.colorName ? ` — ${payload.material.colorName}` : ''
+            } (${payload.material.thicknessMm}mm)`.slice(0, 100)
+          : 'Laser Material';
+
       const newOrder: FabricationOrder = {
         id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         orderCode,
@@ -490,9 +606,11 @@ function StudioApp() {
         makerWorldModelId: payload.makerWorldModelId,
         fileName: payload.fileName,
         fileSizeKb: payload.fileSizeKb,
-        materialId: payload.material.id,
-        materialLabel: `${payload.material.name} (${payload.material.thicknessMm}mm)`,
+        materialId,
+        materialLabel,
         laserMode: payload.laserMode,
+        stainId: payload.stainId,
+        stainLabel: payload.stainLabel,
         quantity: payload.quantity,
         rushOrder: payload.rushOrder,
         paymentMethod: payload.paymentMethod,
@@ -513,11 +631,13 @@ function StudioApp() {
         orderCode,
         paymentMethod: payload.paymentMethod,
         totalPrice: payload.totalPrice,
+        serviceType: 'laser',
+        projectTitle: payload.projectTitle,
       });
       handleSelectTab('tracker');
       return orderCode;
     },
-    [activeUserOrder, handleSelectTab, orders, user]
+    [admin, handleSelectTab, orders, user]
   );
 
   const handleUpdateOrderStatus = useCallback(
@@ -525,14 +645,14 @@ function StudioApp() {
       const target = orders.find((o) => o.id === orderId);
       if (!target) return;
       // Only the verified studio owner can change fabrication stages;
-      // non-owners may only cancel their own order while it is still 'Not Viewed'.
+      // non-owners may only cancel their own order before printing starts ('Not Viewed' or 'Viewed').
       if (!admin) {
-        if (target.status !== 'Not Viewed' || status !== 'Cancelled') {
+        if ((target.status !== 'Not Viewed' && target.status !== 'Viewed') || status !== 'Cancelled') {
           return;
         }
       }
 
-      if (!user || !user.emailVerified) return;
+      if (!user) return;
       await updateOrderStatusInFirestore(orderId, status);
       const now = new Date().toISOString();
       setOrders((prev) =>
@@ -540,6 +660,18 @@ function StudioApp() {
       );
     },
     [admin, orders, user]
+  );
+
+  const handleDeleteOrder = useCallback(
+    async (orderId: string) => {
+      if (!user) return;
+      await deleteOrderInFirestore(orderId);
+      setOrders((prev) => prev.filter((o) => o.id !== orderId));
+      if (selectedTrackerOrderId === orderId) {
+        setSelectedTrackerOrderId('');
+      }
+    },
+    [selectedTrackerOrderId, user]
   );
 
   const handleSubscribeOrderMessages = useCallback(
@@ -551,11 +683,11 @@ function StudioApp() {
 
   const handleSendOrderMessage = useCallback(
     async (orderId: string, body: string) => {
-      if (!user || !user.emailVerified) return;
+      if (!user) return;
       await sendOrderMessageInFirestore({
         orderId,
         senderId: user.uid,
-        senderName: admin ? 'Layer & Beam Studio' : user.displayName || user.email || 'Client',
+        senderName: admin ? 'Layer & Laser Studio' : user.displayName || user.email || 'Client',
         senderRole: admin ? 'studio' : 'client',
         body,
       });
@@ -573,7 +705,7 @@ function StudioApp() {
       paymentMethod: PaymentMethod;
       initialMessage: string;
     }): Promise<string> => {
-      if (!user || !user.emailVerified) {
+      if (!user) {
         throw new Error('Please sign in to send a private special request.');
       }
       const requestCode = generateSpecialRequestCode(specialRequests.map((r) => r.requestCode));
@@ -622,7 +754,7 @@ function StudioApp() {
       await sendSpecialRequestMessageInFirestore({
         requestId,
         senderId: user.uid,
-        senderName: admin ? 'Layer & Beam Studio' : user.displayName || user.email || 'Client',
+        senderName: admin ? 'Layer & Laser Studio' : user.displayName || user.email || 'Client',
         senderRole: admin ? 'studio' : 'client',
         body,
       });
@@ -657,11 +789,13 @@ function StudioApp() {
             defaultCustomerName={user?.displayName || ''}
             defaultCustomerEmail={user?.email || ''}
             isSignedIn={Boolean(user)}
-            isEmailVerified={Boolean(user?.emailVerified)}
-            activeOrder={activeUserOrder}
+            isEmailVerified={isVerifiedAccount}
+            isAdmin={admin}
+            activeOrders={activeUserOrders}
             onSignIn={handleSignIn}
             onSubmitOrder={handleSubmitPrintOrder}
             onNavigateToTracker={() => handleSelectTab('tracker')}
+            onNavigateToSpecialRequests={() => handleSelectTab('special-requests')}
             onNavigateToHelp={(section) =>
               handleSelectTab('help', section === 'filaments' ? 'filaments' : 'top')
             }
@@ -672,14 +806,20 @@ function StudioApp() {
           <LaserServiceView
             pricing={laserPricing}
             materials={laserMaterials}
+            stainOptions={stainOptions}
             defaultCustomerName={user?.displayName || ''}
             defaultCustomerEmail={user?.email || ''}
             isSignedIn={Boolean(user)}
-            isEmailVerified={Boolean(user?.emailVerified)}
-            activeOrder={activeUserOrder}
+            isEmailVerified={isVerifiedAccount}
+            isAdmin={admin}
+            activeOrders={activeUserOrders}
             onSignIn={handleSignIn}
             onSubmitOrder={handleSubmitLaserOrder}
             onNavigateToTracker={() => handleSelectTab('tracker')}
+            onNavigateToSpecialRequests={() => handleSelectTab('special-requests')}
+            onNavigateToHelp={(section) =>
+              handleSelectTab('help', section === 'vector' ? 'vector' : 'top')
+            }
           />
         )}
 
@@ -688,7 +828,7 @@ function StudioApp() {
             requests={specialRequests}
             loading={specialRequestsLoading}
             isSignedIn={Boolean(user)}
-            isEmailVerified={Boolean(user?.emailVerified)}
+            isEmailVerified={isVerifiedAccount}
             isAdmin={admin}
             defaultCustomerName={user?.displayName || ''}
             defaultCustomerEmail={user?.email || ''}
@@ -706,7 +846,7 @@ function StudioApp() {
             loading={ordersLoading}
             isAdmin={admin}
             isSignedIn={Boolean(user)}
-            isEmailVerified={Boolean(user?.emailVerified)}
+            isEmailVerified={isVerifiedAccount}
             canManageOrders={admin}
             selectedOrderId={selectedTrackerOrderId}
             onSelectOrderId={setSelectedTrackerOrderId}
@@ -714,6 +854,7 @@ function StudioApp() {
             onDismissRecentTicket={() => setRecentSubmittedTicket(null)}
             onSignIn={handleSignIn}
             onUpdateStatus={handleUpdateOrderStatus}
+            onDeleteOrder={handleDeleteOrder}
             subscribeMessages={handleSubscribeOrderMessages}
             onSendMessage={handleSendOrderMessage}
             onNavigateToPrint={() => handleSelectTab('print')}
@@ -737,6 +878,7 @@ function StudioApp() {
           <InventoryManagerView
             printMaterials={printMaterials}
             laserMaterials={laserMaterials}
+            stainOptions={stainOptions}
             isAdmin={admin}
             isSignedIn={Boolean(user)}
             onSignIn={handleSignIn}
@@ -744,6 +886,8 @@ function StudioApp() {
             onDeletePrintMaterial={handleDeletePrintMaterial}
             onUpsertLaserMaterial={handleUpsertLaserMaterial}
             onDeleteLaserMaterial={handleDeleteLaserMaterial}
+            onUpsertStainOption={handleUpsertStainOption}
+            onDeleteStainOption={handleDeleteStainOption}
           />
         )}
 
@@ -757,10 +901,22 @@ function StudioApp() {
 
       <footer className="border-t border-[#E2E2DF] bg-[#F8F8F6] mt-12">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-8 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-[#52525B]">
-          <span>Layer &amp; Beam Fabrication Studio</span>
+          <span>Layer &amp; Laser Studio</span>
           <span>3D Printing · Laser Engraving &amp; Cutting · Custom Studio Quoting</span>
         </div>
       </footer>
+
+      {recentSubmittedTicket && (
+        <TicketSubmissionModal
+          ticket={recentSubmittedTicket}
+          onClose={() => setRecentSubmittedTicket(null)}
+          onTrackOrder={(orderId) => {
+            setSelectedTrackerOrderId(orderId);
+            handleSelectTab('tracker');
+            setRecentSubmittedTicket(null);
+          }}
+        />
+      )}
     </div>
   );
 }

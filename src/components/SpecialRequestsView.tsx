@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Lock, LogIn, MessageSquarePlus, ShieldCheck, Ticket, XCircle } from 'lucide-react';
 import {
   PAYMENT_METHODS,
+  PICKUP_HOURS_LABEL,
   PICKUP_ROOM_LABEL,
   type PaymentMethod,
   type SpecialRequest,
@@ -177,7 +178,7 @@ export function SpecialRequestsView({
       await onSendMessage(
         selectedRequest.id,
         markAgreed
-          ? `Studio confirmed final price: ${formatCurrency(rounded)}. Pick up your physical ticket (#${selectedRequest.requestCode}) at ${PICKUP_ROOM_LABEL} and pay with ${selectedRequest.paymentMethod}.`
+          ? `Studio confirmed final price: ${formatCurrency(rounded)}. Pick up your physical ticket (#${selectedRequest.requestCode}) at ${PICKUP_ROOM_LABEL} ${PICKUP_HOURS_LABEL} and pay with ${selectedRequest.paymentMethod}.`
           : `Studio proposed a custom price of ${formatCurrency(rounded)}. Let us know if this works for you or reply to adjust!`
       );
     } finally {
@@ -192,7 +193,7 @@ export function SpecialRequestsView({
       await onUpdateRequest(selectedRequest.id, { status: 'Price Agreed' });
       await onSendMessage(
         selectedRequest.id,
-        `Accepted price of ${formatCurrency(selectedRequest.quotedPrice)}. I will pick up the physical ticket at ${PICKUP_ROOM_LABEL} (${selectedRequest.paymentMethod}).`
+        `Accepted price of ${formatCurrency(selectedRequest.quotedPrice)}. I will pick up the physical ticket at ${PICKUP_ROOM_LABEL} ${PICKUP_HOURS_LABEL} (${selectedRequest.paymentMethod}).`
       );
     } finally {
       setUpdatingRequest(false);
@@ -221,7 +222,7 @@ export function SpecialRequestsView({
             Want to print yourself or book for a club? Message us privately to work out a price.
           </h1>
           <p className="text-sm sm:text-base text-[#52525B] max-w-[62ch] leading-relaxed">
-            Special requests are strictly private — only you and the Layer &amp; Beam team can view
+            Special requests are strictly private — only you and the Layer &amp; Laser Studio team can view
             your messages and custom pricing. Sign in with your Google account to start a private
             request thread.
           </p>
@@ -247,7 +248,7 @@ export function SpecialRequestsView({
         <div className="space-y-2 max-w-[65ch]">
           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#C2410C]">
             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Private: Visible Only to You &amp; Layer &amp; Beam Studio</span>
+            <span>Private: Visible Only to You &amp; Layer &amp; Laser Studio</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-semibold text-[#18181B]">
             Special Requests &amp; Self-Print Pricing
@@ -255,7 +256,7 @@ export function SpecialRequestsView({
           <p className="text-sm text-[#52525B]">
             Clubs, organizations, or makers who want to come in and print themselves can message us
             privately here to agree on a custom price, then pick up a physical ticket at{' '}
-            <strong>{PICKUP_ROOM_LABEL}</strong>.
+            <strong>{PICKUP_ROOM_LABEL} {PICKUP_HOURS_LABEL}</strong>.
           </p>
         </div>
 
@@ -277,8 +278,8 @@ export function SpecialRequestsView({
               <span className="font-mono tabular-nums text-[#C2410C]">{createdCode}</span> sent!
             </p>
             <p className="text-xs text-[#52525B]">
-              Only you and the Layer &amp; Beam team can view this thread. Use the chat below to
-              work out your custom price, then pick up your physical ticket in {PICKUP_ROOM_LABEL}.
+              Only you and the Layer &amp; Laser Studio team can view this thread. Use the chat below to
+              work out your custom price, then pick up your physical ticket in {PICKUP_ROOM_LABEL} {PICKUP_HOURS_LABEL}.
             </p>
           </div>
         </div>
@@ -293,7 +294,7 @@ export function SpecialRequestsView({
             </h2>
             <p className="text-xs text-[#52525B] mt-1">
               Tell us what your club or project needs — no payment is due until we agree on a price
-              and you pick up your ticket at {PICKUP_ROOM_LABEL}.
+              and you pick up your ticket at {PICKUP_ROOM_LABEL} {PICKUP_HOURS_LABEL}.
             </p>
           </div>
 
@@ -419,7 +420,7 @@ export function SpecialRequestsView({
                     Payment Type (Once Price Agreed)
                   </span>
                   <span className="block text-[11px] text-[#52525B]">
-                    Pay at {PICKUP_ROOM_LABEL} when picking up ticket
+                    Pay at {PICKUP_ROOM_LABEL} {PICKUP_HOURS_LABEL} when picking up ticket
                   </span>
                 </div>
                 <div
@@ -578,7 +579,7 @@ export function SpecialRequestsView({
                         Ticket #{selectedRequest.requestCode} — Pick up at {PICKUP_ROOM_LABEL}
                       </p>
                       <p className="mt-0.5">
-                        Go to <strong>{PICKUP_ROOM_LABEL}</strong> to pick up your physical ticket
+                        Come to <strong>{PICKUP_ROOM_LABEL}</strong> <strong>{PICKUP_HOURS_LABEL}</strong> to pick up your physical ticket
                         and pay{' '}
                         <strong className="font-mono tabular-nums">
                           {selectedRequest.quotedPrice !== undefined
@@ -690,7 +691,7 @@ export function SpecialRequestsView({
               {/* Private Back-and-Forth Chat */}
               <MessageThreadPanel
                 title="Private Request Messages"
-                subtitle="Only you and Layer & Beam studio admins can view and reply in this thread."
+                subtitle="Only you and Layer & Laser Studio admins can view and reply in this thread."
                 messages={messages}
                 loading={messagesLoading}
                 viewerRole={isAdmin ? 'studio' : 'client'}
